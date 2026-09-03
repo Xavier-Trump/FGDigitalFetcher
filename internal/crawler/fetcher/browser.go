@@ -32,6 +32,7 @@ type BrowserFetcher struct {
 	browserCancel context.CancelFunc
 	allocCancel   context.CancelFunc
 	cmd           *exec.Cmd      // 浏览器进程，Close 时杀掉
+	job           *jobObject     // Windows Job Object：整棵进程树随 Close 一起被杀
 	userDataDir   string         // 独立 profile 目录，Close 时清理
 	waitSelector  string         // 渲染完成判定：等待该选择器可见；空则等 body 就绪
 	timeout       time.Duration  // 单次抓取超时
@@ -81,15 +82,24 @@ func NewBrowserFetcher(opts BrowserOptions) (*BrowserFetcher, error) {
 	}
 	args = append(args, "about:blank")
 
+	job, err := newJobObject()
+	if err != nil {
+		os.RemoveAll(userDataDir)
+		return nil, err
+	}
+
 	cmd := exec.Command(execPath, args...)
 	if err := cmd.Start(); err != nil {
+		job.close()
 		os.RemoveAll(userDataDir)
 		return nil, fmt.Errorf("启动浏览器失败: %w", err)
 	}
+	// 立刻挂进 Job：Edge 的初始进程会秒退并派生子进程，挂进 Job 后子进程都归 Job 管
+	_ = job.assign(cmd.Process.Pid)
 
 	wsURL, err := waitForDevTools(port, opts.Timeout)
 	if err != nil {
-		_ = cmd.Process.Kill()
+		job.close()
 		os.RemoveAll(userDataDir)
 		return nil, err
 	}
@@ -102,6 +112,7 @@ func NewBrowserFetcher(opts BrowserOptions) (*BrowserFetcher, error) {
 		browserCancel: browserCancel,
 		allocCancel:   allocCancel,
 		cmd:           cmd,
+		job:           job,
 		userDataDir:   userDataDir,
 		waitSelector:  opts.WaitSelector,
 		timeout:       opts.Timeout,
@@ -153,11 +164,22 @@ func (f *BrowserFetcher) Fetch(ctx context.Context, url string, opts FetchOption
 func (f *BrowserFetcher) Close() error {
 	f.browserCancel()
 	f.allocCancel()
+	// Windows：关闭 Job 句柄触发 KILL_ON_JOB_CLOSE，杀掉整棵进程树（含孤儿子进程）
+	if f.job != nil {
+		f.job.close()
+	}
+	// 非 Windows 兜底：杀父进程
 	if f.cmd != nil && f.cmd.Process != nil {
 		_ = f.cmd.Process.Kill()
 	}
+	// 进程终止是异步的，文件句柄可能尚未释放，重试删除 user-data-dir
 	if f.userDataDir != "" {
-		_ = os.RemoveAll(f.userDataDir)
+		for i := 0; i < 10; i++ {
+			if err := os.RemoveAll(f.userDataDir); err == nil {
+				break
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
 	}
 	return nil
 }
