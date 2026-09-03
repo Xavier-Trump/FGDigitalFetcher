@@ -1,0 +1,21 @@
+# FGDigitalFetcher 配置文件示例
+# 用法：fetcherd --config config.yaml
+# 所有字段均可省略，缺省走内置默认值；命令行 flag 会覆盖这里的同名项。
+
+server:
+  port: 8080                # HTTP 监听端口
+
+scheduler:
+  poll_interval: 5s         # 轮询 pending 任务的间隔
+  max_concurrency: 4        # 最大并发执行数
+  result_ttl: 24h           # URL 去重有效期
+  site_interval: 2s         # 同一站点两次请求的最小间隔
+
+store:
+  path: fetcher.db          # SQLite 数据库文件路径
+
+browser:
+  headless: true            # 无头模式
+  exec_path: ""             # 浏览器可执行文件路径，空则自动探测；Windows 可填 Edge 路径，如 C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe
+  wait_selector: ""         # 渲染完成判定：等待该选择器可见，空则等 body 就绪
+  timeout: 30s              # 单次抓取超时

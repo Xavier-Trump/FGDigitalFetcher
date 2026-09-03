@@ -30,6 +30,7 @@ import (
 	"github.com/Xavier-Trump/FGDigitalFetcher/internal/crawler/pipeline"
 	"github.com/Xavier-Trump/FGDigitalFetcher/internal/model"
 	"github.com/Xavier-Trump/FGDigitalFetcher/internal/store"
+	"github.com/Xavier-Trump/FGDigitalFetcher/internal/task"
 
 	_ "github.com/Xavier-Trump/FGDigitalFetcher/internal/crawler/extractor/sites/cnhnb"      // 触发惠农网 Extractor 自注册
 	_ "github.com/Xavier-Trump/FGDigitalFetcher/internal/crawler/extractor/sites/roujiaosuo" // 触发肉交所 Extractor 自注册
@@ -57,7 +58,12 @@ func main() {
 	case *urlFlag != "":
 		fetchAndShow(ctx, *urlFlag, *saveFlag)
 	case *allProv || *provinceFlag != "" || *categoryFlag != "":
-		urls := buildURLs(*siteFlag, *categoryFlag, *provinceFlag, *allProv)
+		urls := task.Expand(model.CrawlRequest{
+			Site:     *siteFlag,
+			Category: *categoryFlag,
+			Province: *provinceFlag,
+			AllProv:  *allProv,
+		})
 		if len(urls) == 0 {
 			fmt.Fprintln(os.Stderr, "没有匹配的抓取目标，请检查 --site/--province/--category 参数")
 			os.Exit(1)
@@ -90,71 +96,6 @@ func usage() {
 Flags:
 `, prog, prog, prog, prog, prog, prog, prog, prog)
 	flag.PrintDefaults()
-}
-
-// buildURLs 根据站点/品种/省份参数构造待抓取的 URL 列表。
-//
-// 站点遍历通过 extractor.All() + 可选接口完成，新增站点无需改这里：
-//   - 实现了 ProvinceURLBuilder 的站点 → 按省份遍历（默认品种）
-//   - 实现了 CategoryURLBuilder 的站点 → 按中文品种构造（仅惠农网）
-func buildURLs(site, category, province string, allProvinces bool) []string {
-	var urls []string
-	for _, ext := range extractor.All() {
-		if !siteMatches(site, ext) {
-			continue
-		}
-
-		// 品种维度：优先用 CategoryURLBuilder 构造
-		if category != "" {
-			cb, ok := ext.(extractor.CategoryURLBuilder)
-			if !ok {
-				continue
-			}
-			if allProvinces {
-				pb, ok := ext.(extractor.ProvinceURLBuilder)
-				if !ok {
-					continue
-				}
-				for _, p := range pb.Provinces() {
-					if u, err := cb.BuildURL(category, p); err == nil {
-						urls = append(urls, u)
-					}
-				}
-			} else if u, err := cb.BuildURL(category, province); err == nil {
-				urls = append(urls, u)
-			}
-			continue
-		}
-
-		// 省份维度：默认品种
-		pb, ok := ext.(extractor.ProvinceURLBuilder)
-		if !ok {
-			continue
-		}
-		if allProvinces {
-			for _, p := range pb.Provinces() {
-				if u, ok := pb.ProvinceURL(p); ok {
-					urls = append(urls, u)
-				}
-			}
-		} else if province != "" {
-			if u, ok := pb.ProvinceURL(province); ok {
-				urls = append(urls, u)
-			}
-		}
-	}
-	return urls
-}
-
-// siteMatches 判断 extractor 是否属于 --site 筛选范围。
-func siteMatches(site string, ext extractor.Extractor) bool {
-	if site == "" || site == "all" {
-		return true
-	}
-	if n, ok := ext.(extractor.SiteNamer); ok {
-		return n.Name() == site
-	}
-	return false
 }
 
 // searchAndPrint 打印中文模糊搜索品种的结果。
@@ -214,7 +155,7 @@ func crawl(ctx context.Context, urls []string, save bool) {
 			defer wg.Done()
 
 			// 同站点错峰：锁内只登记「计划发起时间」，锁外 sleep
-			site := siteName(u)
+			site := task.SiteKey(u)
 			siteMu.Lock()
 			var wait time.Duration
 			if t, ok := nextFetch[site]; ok {
@@ -303,7 +244,7 @@ func execute(ctx context.Context, targetURL string) (*model.ScrapeResult, error)
 	httpF := fetcher.NewHTTPFetcher(nil)
 	pipe := pipeline.DefaultPipeline()
 	orch := orchestrator.New(httpF, nil, pipe)
-	return orch.Execute(ctx, targetURL, guessFields(targetURL))
+	return orch.Execute(ctx, targetURL, task.DefaultFields(targetURL))
 }
 
 // saveToStore 把结果保存到 SQLite。
@@ -314,29 +255,6 @@ func saveToStore(result *model.ScrapeResult) error {
 	}
 	defer st.Close()
 	return st.SaveResult(context.Background(), result)
-}
-
-// guessFields 根据 URL 猜测常用字段，供演示抓取使用。
-func guessFields(url string) []string {
-	if strings.Contains(url, "cnhnb.com") {
-		return []string{"category", "avg_price", "price_list", "date"}
-	}
-	if strings.Contains(url, "roujiaosuo.com") {
-		return []string{"item_list", "total", "pages", "warehouse", "page"}
-	}
-	return []string{"price_list", "avg_price", "item_list"}
-}
-
-// siteName 从 URL 提取站点名，用于站点级错峰。
-func siteName(u string) string {
-	switch {
-	case strings.Contains(u, "cnhnb"):
-		return "cnhnb"
-	case strings.Contains(u, "roujiaosuo"):
-		return "roujiaosuo"
-	default:
-		return "other"
-	}
 }
 
 // summary 生成结果的简要摘要。

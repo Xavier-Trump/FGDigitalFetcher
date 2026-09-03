@@ -1,0 +1,199 @@
+package service
+
+import (
+	"encoding/json"
+	"net/http"
+	"strconv"
+
+	"github.com/Xavier-Trump/FGDigitalFetcher/internal/model"
+	"github.com/Xavier-Trump/FGDigitalFetcher/internal/store"
+	"github.com/Xavier-Trump/FGDigitalFetcher/internal/task"
+)
+
+// API 是爬虫服务对外暴露的 HTTP 接口（原「API 层」的自建实现）。
+type API struct {
+	store store.Store
+	sched *Scheduler
+}
+
+// NewAPI 创建一个 API 实例。
+func NewAPI(st store.Store, sched *Scheduler) *API {
+	return &API{store: st, sched: sched}
+}
+
+// Routes 返回挂载所有端点的路由。
+func (a *API) Routes() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/crawl", a.handleCrawl)
+	mux.HandleFunc("POST /api/tasks", a.handleSubmitTask)
+	mux.HandleFunc("GET /api/tasks", a.handleListTasks)
+	mux.HandleFunc("GET /api/tasks/{id}", a.handleGetTask)
+	mux.HandleFunc("GET /api/results", a.handleListResults)
+	mux.HandleFunc("GET /api/status", a.handleStatus)
+	return mux
+}
+
+// handleCrawl 提交语义化抓取请求，展开成多个任务入队。
+func (a *API) handleCrawl(w http.ResponseWriter, r *http.Request) {
+	var req model.CrawlRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid json: "+err.Error())
+		return
+	}
+
+	urls := task.Expand(req)
+	if len(urls) == 0 {
+		writeError(w, http.StatusBadRequest, "no urls matched the request")
+		return
+	}
+
+	ids := make([]int64, 0, len(urls))
+	for _, u := range urls {
+		fields := req.Fields
+		if len(fields) == 0 {
+			fields = task.DefaultFields(u)
+		}
+		id, err := a.store.EnqueueTask(r.Context(), &model.Task{URL: u, Fields: fields})
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "enqueue: "+err.Error())
+			return
+		}
+		ids = append(ids, id)
+	}
+
+	writeJSON(w, http.StatusAccepted, map[string]any{
+		"count":    len(ids),
+		"task_ids": ids,
+	})
+}
+
+// handleSubmitTask 提交单个 URL 任务。
+func (a *API) handleSubmitTask(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		URL      string   `json:"url"`
+		Fields   []string `json:"fields"`
+		Priority int      `json:"priority"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid json: "+err.Error())
+		return
+	}
+	if req.URL == "" {
+		writeError(w, http.StatusBadRequest, "url is required")
+		return
+	}
+
+	fields := req.Fields
+	if len(fields) == 0 {
+		fields = task.DefaultFields(req.URL)
+	}
+	id, err := a.store.EnqueueTask(r.Context(), &model.Task{URL: req.URL, Fields: fields, Priority: req.Priority})
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "enqueue: "+err.Error())
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]any{"task_id": id})
+}
+
+// handleListTasks 按状态列出任务，默认 pending。
+func (a *API) handleListTasks(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+
+	status := model.TaskStatus(q.Get("status"))
+	if status == "" {
+		status = model.TaskPending
+	}
+
+	limit := 100
+	if v := q.Get("limit"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			limit = n
+		}
+	}
+
+	tasks, err := a.store.ListTasks(r.Context(), status, limit)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"count": len(tasks), "tasks": tasks})
+}
+
+// handleGetTask 查询单个任务。
+func (a *API) handleGetTask(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid task id")
+		return
+	}
+	t, err := a.store.GetTask(r.Context(), id)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if t == nil {
+		writeError(w, http.StatusNotFound, "task not found")
+		return
+	}
+	writeJSON(w, http.StatusOK, t)
+}
+
+// handleListResults 查询抓取结果：?url= 查单条，否则分页。
+func (a *API) handleListResults(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+
+	if u := q.Get("url"); u != "" {
+		res, err := a.store.GetResultByURL(r.Context(), u)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		if res == nil {
+			writeError(w, http.StatusNotFound, "result not found")
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+		return
+	}
+
+	offset := parseIntDefault(q.Get("offset"), 0)
+	limit := parseIntDefault(q.Get("limit"), 20)
+
+	results, err := a.store.ListResults(r.Context(), offset, limit)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"count": len(results), "results": results})
+}
+
+// handleStatus 返回服务运行状态。
+func (a *API) handleStatus(w http.ResponseWriter, r *http.Request) {
+	at, errMsg := a.sched.LastPoll()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"active_tasks":    a.sched.ActiveCount(),
+		"last_poll_at":    at,
+		"last_poll_error": errMsg,
+	})
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeError(w http.ResponseWriter, status int, msg string) {
+	writeJSON(w, status, map[string]any{"error": msg})
+}
+
+func parseIntDefault(s string, def int) int {
+	if s == "" {
+		return def
+	}
+	n, err := strconv.Atoi(s)
+	if err != nil || n < 0 {
+		return def
+	}
+	return n
+}

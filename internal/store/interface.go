@@ -34,4 +34,21 @@ type Store interface {
 
 	// IsDuplicate 判断 URL 在 ttl 内是否已抓取过
 	IsDuplicate(ctx context.Context, url string, ttl time.Duration) (bool, error)
+
+	// --- 任务 ---
+
+	// EnqueueTask 入队一个新任务，返回生成的任务 ID。
+	EnqueueTask(ctx context.Context, t *model.Task) (int64, error)
+
+	// ListTasks 按状态查询任务，按 priority DESC、id ASC 排序。
+	ListTasks(ctx context.Context, status model.TaskStatus, limit int) ([]*model.Task, error)
+
+	// GetTask 查询单个任务，不存在时返回 (nil, nil)。
+	GetTask(ctx context.Context, id int64) (*model.Task, error)
+
+	// UpdateTaskStatus 更新任务状态，并可选写回关联结果 ID 与错误信息。
+	UpdateTaskStatus(ctx context.Context, id int64, status model.TaskStatus, resultID int64, errMsg string) error
+
+	// GetResultIDByURL 根据 URL 查询已保存结果的 ID，用于任务关联结果；无则返回 0。
+	GetResultIDByURL(ctx context.Context, url string) (int64, error)
 }
