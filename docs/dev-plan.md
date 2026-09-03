@@ -21,7 +21,7 @@ Fetcher ✅ → Extractor ✅ → Orchestrator ✅ → Pipeline ✅ → Store �
 | ✅ 阶段四 | Pipeline 管线层 | 清洗 → 校验 → 转换 → 归一化 | 完成 |
 | ✅ 阶段五 | Store 持久化层 | SQLite 存储 + 去重 + 查询 | 完成 |
 | 🔜 阶段六 | Service + 自建 API 层 | HTTP 服务 + 常驻调度，形成完整可部署系统 | 待开发 |
-| 🔜 阶段七 | BrowserFetcher | chromedp 处理 SPA 页面 | 待开发 |
+| ✅ 阶段七 | BrowserFetcher | chromedp 处理 SPA 页面（Edge/Chrome） | 完成 |
 
 ---
 
@@ -267,6 +267,11 @@ Orchestrator 已预留 `browserFetcher` 字段，接口占位就绪，本阶段�
 
 **阶段七完成标准**：有一个 SPA 站点的 Extractor 声明 `FetcherBrowser`，`fetcherd` 抓该站时
 经 BrowserFetcher 渲染后成功提取字段，结果入库。
+
+**实现说明**：chromedp 自带的 ExecAllocator 依赖浏览器把 DevTools 地址打到 stdout，但 Edge 在
+Windows 上不这么干（父进程秒退、不打印、也不写 DevToolsActivePort 文件），会报 `chrome failed
+to start`。因此 BrowserFetcher 改为手动启动浏览器 + 轮询 `/json/version` 拿 WebSocket 地址 +
+`chromedp.NewRemoteAllocator` 连接，Edge/Chrome 通用（已用 Edge 152 实测通过）。
 
 ---
 

@@ -16,6 +16,6 @@ store:
 
 browser:
   headless: true            # 无头模式
-  exec_path: ""             # 浏览器可执行文件路径，空则自动探测；Windows 可填 Edge 路径，如 C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe
+  exec_path: ""             # 浏览器可执行文件路径，空则自动探测 Edge/Chrome
   wait_selector: ""         # 渲染完成判定：等待该选择器可见，空则等 body 就绪
   timeout: 30s              # 单次抓取超时

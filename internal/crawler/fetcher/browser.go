@@ -2,9 +2,14 @@ package fetcher
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
 	"sync"
 	"time"
 
@@ -12,77 +17,101 @@ import (
 	"github.com/Xavier-Trump/FGDigitalFetcher/internal/model"
 )
 
-// BrowserFetcher 使用 chromedp 驱动 Headless Chrome 抓取需要 JS 渲染的页面（SPA）。
+// BrowserFetcher 使用 chromedp 驱动 Headless 浏览器抓取需要 JS 渲染的页面（SPA）。
 //
 // 与 HTTPFetcher 实现同一个 Fetcher 接口，Orchestrator 通过 Extractor 声明的
 // FetcherType 选择它，下游 Extractor/Pipeline 无需感知差异。
 //
-// 生命周期：NewBrowserFetcher 时创建（但延迟启动）Chrome 进程并复用，
-// 避免每次抓取都冷启动的秒级开销；用完调用 Close 释放。
+// 实现要点：chromedp 自带的 ExecAllocator 依赖「浏览器把 DevTools 地址打到 stdout」，
+// 但 Edge 在 Windows 上不这么干（父进程秒退、不打印、也不写 DevToolsActivePort 文件），
+// 导致 "chrome failed to start"。因此这里改为手动启动浏览器 + 轮询 /json/version
+// 拿到 WebSocket 地址，再用 chromedp.NewRemoteAllocator 连接，Edge/Chrome 通用。
 type BrowserFetcher struct {
-	mu            sync.Mutex     // chromedp 同一浏览器 context 不能并发 Run，串行化
-	browserCtx    context.Context // 浏览器上下文（附着 Chrome 连接）
+	mu            sync.Mutex     // 同一浏览器 context 不能并发 Run，串行化
+	browserCtx    context.Context // 浏览器上下文（附着远端连接）
 	browserCancel context.CancelFunc
 	allocCancel   context.CancelFunc
-	waitSelector  string        // 渲染完成判定：等待该选择器可见；空则等 body 就绪
-	timeout       time.Duration // 单次抓取超时
-	userDataDir   string        // 独立浏览器 profile 目录，Close 时清理
+	cmd           *exec.Cmd      // 浏览器进程，Close 时杀掉
+	userDataDir   string         // 独立 profile 目录，Close 时清理
+	waitSelector  string         // 渲染完成判定：等待该选择器可见；空则等 body 就绪
+	timeout       time.Duration  // 单次抓取超时
 }
 
 // BrowserOptions 是 BrowserFetcher 的配置。
 type BrowserOptions struct {
 	Headless     bool          // 无头模式（默认 true）
-	ExecPath     string        // 浏览器可执行文件路径，空则自动探测（Windows 上常用 Edge/Chrome 显式指定）
+	ExecPath     string        // 浏览器可执行文件路径，空则自动探测 Edge/Chrome
 	WaitSelector string        // 渲染完成判定：等待该选择器可见；空则等 body 就绪
 	Timeout      time.Duration // 单次抓取超时，0 用默认 30s
 }
 
-// NewBrowserFetcher 创建一个 BrowserFetcher。
-//
-// Chrome 进程延迟到首次 Fetch 才真正启动，因此本函数不会因未装 Chrome 而报错。
-func NewBrowserFetcher(opts BrowserOptions) *BrowserFetcher {
+// NewBrowserFetcher 创建并启动一个浏览器实例，复用进程避免每次抓取冷启动。
+// 找不到可用浏览器、或 DevTools 就绪超时时返回错误。
+func NewBrowserFetcher(opts BrowserOptions) (*BrowserFetcher, error) {
 	if opts.Timeout <= 0 {
 		opts.Timeout = 30 * time.Second
 	}
 
-	// 独立 user-data-dir，避免与本机已运行的 Edge/Chrome 抢默认 profile 导致启动失败
-	userDataDir, _ := os.MkdirTemp("", "fetcher-browser-*")
+	execPath, err := resolveBrowser(opts.ExecPath)
+	if err != nil {
+		return nil, err
+	}
 
-	allocOpts := append(chromedp.DefaultExecAllocatorOptions[:],
-		chromedp.Flag("no-sandbox", true),
-		chromedp.Flag("disable-gpu", true),
-		chromedp.Flag("disable-dev-shm-usage", true),
-		chromedp.UserAgent("Fetcher/1.0"),
-		chromedp.UserDataDir(userDataDir),
-	)
-	if opts.ExecPath != "" {
-		allocOpts = append(allocOpts, chromedp.ExecPath(opts.ExecPath))
+	port, err := freePort()
+	if err != nil {
+		return nil, fmt.Errorf("分配调试端口: %w", err)
+	}
+
+	userDataDir, err := os.MkdirTemp("", "fetcher-browser-*")
+	if err != nil {
+		return nil, fmt.Errorf("创建浏览器 profile 目录: %w", err)
+	}
+
+	args := []string{
+		"--no-first-run",
+		"--no-default-browser-check",
+		"--no-sandbox",
+		"--disable-gpu",
+		"--disable-dev-shm-usage",
+		fmt.Sprintf("--remote-debugging-port=%d", port),
+		fmt.Sprintf("--user-data-dir=%s", userDataDir),
 	}
 	if opts.Headless {
-		// 新版 Chrome/Edge 已移除旧 --headless，需显式用 --headless=new
-		allocOpts = append(allocOpts, chromedp.Flag("headless", "new"))
+		args = append([]string{"--headless=new"}, args...)
+	}
+	args = append(args, "about:blank")
+
+	cmd := exec.Command(execPath, args...)
+	if err := cmd.Start(); err != nil {
+		os.RemoveAll(userDataDir)
+		return nil, fmt.Errorf("启动浏览器失败: %w", err)
 	}
 
-	allocCtx, allocCancel := chromedp.NewExecAllocator(context.Background(), allocOpts...)
+	wsURL, err := waitForDevTools(port, opts.Timeout)
+	if err != nil {
+		_ = cmd.Process.Kill()
+		os.RemoveAll(userDataDir)
+		return nil, err
+	}
+
+	allocCtx, allocCancel := chromedp.NewRemoteAllocator(context.Background(), wsURL)
 	browserCtx, browserCancel := chromedp.NewContext(allocCtx)
 
 	return &BrowserFetcher{
 		browserCtx:    browserCtx,
 		browserCancel: browserCancel,
 		allocCancel:   allocCancel,
+		cmd:           cmd,
+		userDataDir:   userDataDir,
 		waitSelector:  opts.WaitSelector,
 		timeout:       opts.Timeout,
-		userDataDir:   userDataDir,
-	}
+	}, nil
 }
 
 // Name 返回抓取器标识 "browser"。
 func (f *BrowserFetcher) Name() string { return "browser" }
 
 // Fetch 用浏览器加载 URL 并返回渲染后的页面。
-//
-// 渲染完成判定：WaitSelector 非空则等它可见，否则等 body 就绪。
-// 单次超时取 opts.Timeout 与构造时的默认值中的有效者；调用方 ctx 取消会中断抓取。
 func (f *BrowserFetcher) Fetch(ctx context.Context, url string, opts FetchOptions) (*model.Page, error) {
 	timeout := f.timeout
 	if opts.Timeout > 0 {
@@ -104,7 +133,6 @@ func (f *BrowserFetcher) Fetch(ctx context.Context, url string, opts FetchOption
 	var html string
 	actions = append(actions, chromedp.OuterHTML("html", &html, chromedp.ByQuery))
 
-	// chromedp 同一浏览器 context 不能并发 Run，串行化
 	f.mu.Lock()
 	err := chromedp.Run(runCtx, actions...)
 	f.mu.Unlock()
@@ -121,12 +149,90 @@ func (f *BrowserFetcher) Fetch(ctx context.Context, url string, opts FetchOption
 	}, nil
 }
 
-// Close 关闭浏览器并释放资源。
+// Close 关闭浏览器、释放进程与临时目录。
 func (f *BrowserFetcher) Close() error {
 	f.browserCancel()
 	f.allocCancel()
+	if f.cmd != nil && f.cmd.Process != nil {
+		_ = f.cmd.Process.Kill()
+	}
 	if f.userDataDir != "" {
 		_ = os.RemoveAll(f.userDataDir)
 	}
 	return nil
+}
+
+// resolveBrowser 返回浏览器可执行文件路径：优先用显式指定的 execPath，
+// 否则按平台探测常见 Edge/Chrome 安装位置，最后用 PATH 查找。
+func resolveBrowser(execPath string) (string, error) {
+	if execPath != "" {
+		if _, err := os.Stat(execPath); err != nil {
+			return "", fmt.Errorf("浏览器路径 %q 不可用: %w", execPath, err)
+		}
+		return execPath, nil
+	}
+
+	var paths []string
+	switch runtime.GOOS {
+	case "windows":
+		paths = []string{
+			`C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe`,
+			`C:\Program Files\Microsoft\Edge\Application\msedge.exe`,
+			`C:\Program Files\Google\Chrome\Application\chrome.exe`,
+			`C:\Program Files (x86)\Google\Chrome\Application\chrome.exe`,
+		}
+		if lad := os.Getenv("LOCALAPPDATA"); lad != "" {
+			paths = append(paths, filepath.Join(lad, "Google", "Chrome", "Application", "chrome.exe"))
+		}
+	case "darwin":
+		paths = []string{
+			"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+			"/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+		}
+	}
+	for _, p := range paths {
+		if _, err := os.Stat(p); err == nil {
+			return p, nil
+		}
+	}
+
+	for _, name := range []string{"msedge", "microsoft-edge", "google-chrome", "chromium", "chromium-browser", "chrome"} {
+		if p, err := exec.LookPath(name); err == nil {
+			return p, nil
+		}
+	}
+	return "", fmt.Errorf("未找到可用的浏览器（Edge/Chrome），请在配置里用 exec_path 显式指定")
+}
+
+// freePort 分配一个本机空闲的 TCP 端口。
+func freePort() (int, error) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return 0, err
+	}
+	defer l.Close()
+	return l.Addr().(*net.TCPAddr).Port, nil
+}
+
+// waitForDevTools 轮询 http://127.0.0.1:<port>/json/version 直到拿到 WebSocket 地址。
+func waitForDevTools(port int, timeout time.Duration) (string, error) {
+	deadline := time.Now().Add(timeout)
+	endpoint := fmt.Sprintf("http://127.0.0.1:%d/json/version", port)
+	client := &http.Client{Timeout: 2 * time.Second}
+
+	for time.Now().Before(deadline) {
+		resp, err := client.Get(endpoint)
+		if err == nil {
+			var v struct {
+				WebSocketDebuggerURL string `json:"webSocketDebuggerUrl"`
+			}
+			_ = json.NewDecoder(resp.Body).Decode(&v)
+			resp.Body.Close()
+			if v.WebSocketDebuggerURL != "" {
+				return v.WebSocketDebuggerURL, nil
+			}
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	return "", fmt.Errorf("等待浏览器 DevTools 就绪超时（%v）", timeout)
 }

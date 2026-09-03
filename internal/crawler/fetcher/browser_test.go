@@ -11,7 +11,7 @@ import (
 )
 
 // TestBrowserFetcherFetch 验证浏览器抓取能拿到渲染后的 HTML。
-// 需要本机有 Chrome/Chromium；没有则跳过（chromedp 首次 Run 会报错）。
+// 需要本机有 Edge/Chrome；没有则跳过。
 func TestBrowserFetcherFetch(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
@@ -19,12 +19,15 @@ func TestBrowserFetcherFetch(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	f := NewBrowserFetcher(BrowserOptions{Timeout: 15 * time.Second})
+	f, err := NewBrowserFetcher(BrowserOptions{Timeout: 15 * time.Second})
+	if err != nil {
+		t.Skipf("本机无可用浏览器，跳过: %v", err)
+	}
 	defer f.Close()
 
 	page, err := f.Fetch(context.Background(), srv.URL, FetchOptions{})
 	if err != nil {
-		t.Skipf("Chrome 不可用或抓取失败，跳过: %v", err)
+		t.Fatalf("fetch: %v", err)
 	}
 	if !strings.Contains(page.RawHTML, "hello-browser") {
 		t.Errorf("渲染后 HTML 未包含期望内容，got %q", page.RawHTML)

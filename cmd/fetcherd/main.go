@@ -65,13 +65,18 @@ func main() {
 
 	// 组装爬虫核心：HTTP 抓取 + 浏览器抓取（SPA）+ 默认管线
 	httpF := fetcher.NewHTTPFetcher(nil)
-	browserF := fetcher.NewBrowserFetcher(fetcher.BrowserOptions{
+	browserF, err := fetcher.NewBrowserFetcher(fetcher.BrowserOptions{
 		Headless:     cfg.Browser.Headless,
 		ExecPath:     cfg.Browser.ExecPath,
 		WaitSelector: cfg.Browser.WaitSelector,
 		Timeout:      cfg.Browser.Timeout,
 	})
-	defer browserF.Close()
+	if err != nil {
+		log.Printf("警告：浏览器初始化失败（SPA 站点抓取不可用）: %v", err)
+		browserF = nil
+	} else {
+		defer browserF.Close()
+	}
 	pipe := pipeline.DefaultPipeline()
 	orch := orchestrator.New(httpF, browserF, pipe)
 
