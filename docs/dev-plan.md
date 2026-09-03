@@ -1,7 +1,7 @@
 # 爬虫核心 — 开发计划
 
 > 基于 `docs/architecture.md` §15 的上手路径，聚焦于 Crawler 层的逐步实现。
-> 当前进度：四个核心阶段（Fetcher / Extractor / Orchestrator / Pipeline / Store）全部完成 ✅
+> 当前进度：全部阶段（Fetcher / Extractor / Orchestrator / Pipeline / Store / Service / BrowserFetcher）完成 ✅
 
 ---
 
@@ -10,7 +10,7 @@
 ```
 Fetcher ✅ → Extractor ✅ → Orchestrator ✅ → Pipeline ✅ → Store ✅
                                                               │
-                                                    Service 层（HTTP API + Scheduler，自建，待开发）
+                                                    Service 层（HTTP API + Scheduler，自建）✅
 ```
 
 | 阶段 | 名称 | 目标 | 状态 |
@@ -20,7 +20,7 @@ Fetcher ✅ → Extractor ✅ → Orchestrator ✅ → Pipeline ✅ → Store �
 | ✅ 阶段三 | Orchestrator 编排中心 | 把 Fetcher + Extractor 串成完整流水线 | 完成 |
 | ✅ 阶段四 | Pipeline 管线层 | 清洗 → 校验 → 转换 → 归一化 | 完成 |
 | ✅ 阶段五 | Store 持久化层 | SQLite 存储 + 去重 + 查询 | 完成 |
-| 🔜 阶段六 | Service + 自建 API 层 | HTTP 服务 + 常驻调度，形成完整可部署系统 | 待开发 |
+| ✅ 阶段六 | Service + 自建 API 层 | HTTP 服务 + 常驻调度，形成完整可部署系统 | 完成 |
 | ✅ 阶段七 | BrowserFetcher | chromedp 处理 SPA 页面（Edge/Chrome） | 完成 |
 
 ---
@@ -115,7 +115,7 @@ validateURL → Match Extractor → 限流(抖动) → 认证 → 抓取 → 提
 
 ---
 
-## 待开发阶段
+## 阶段六、七的实现
 
 ### 阶段六：Service 层 + 自建 API 层（HTTP 服务 + 常驻调度）
 
@@ -245,7 +245,7 @@ store:
 
 **背景**：当前两个站点（惠农网、肉交所）都是服务端渲染，HTTP 直取即可。接入 SPA 站点后，
 由 Extractor 声明 `FetcherBrowser`，Orchestrator 的 `selectFetcher` 会路由到 BrowserFetcher。
-Orchestrator 已预留 `browserFetcher` 字段，接口占位就绪，本阶段把实现补上并接入。
+Orchestrator 已预留 `browserFetcher` 字段，接口占位就绪，本阶段已补上实现并接入。
 
 **子任务拆解**（按实现顺序）：
 
@@ -281,11 +281,16 @@ to start`。因此 BrowserFetcher 改为手动启动浏览器 + 轮询 `/json/ve
 |----|------|------|
 | `extractor/sites` | 惠农网、肉交所 | 真实页面 fixture 验证 |
 | `orchestrator` | 4 个用例 | 成功/无匹配/非法URL/提取失败 |
-| `store` | 5 个用例 | 保存/去重/更新/软删除/分页 |
+| `store` | 结果 CRUD + 任务 CRUD | 保存/去重/更新/软删除/分页 + 任务生命周期/结果ID反查 |
+| `service` | 18 个用例 | Scheduler 全生命周期 + HTTP API 端点 |
+| `middleware` | 7 个用例 | 站点限流/并发错峰/预留累积/ctx 取消 |
+| `config` | 3 个用例 | 默认值 / YAML 加载 / 部分覆盖 |
+| `task` | 2 个用例 | 语义请求展开（省份/全国） |
+| `fetcher` | 1 个用例 | BrowserFetcher 渲染后 HTML 提取（无浏览器则跳过） |
 
 ---
 
 ## 完成标准
 
-自建 Service 层 + HTTP API（阶段六）完成后，即为完整可部署、无需外部依赖的爬虫系统。
+✅ 已达成：自建 Service 层 + HTTP API + BrowserFetcher 完成后，本系统已是完整可部署、无需外部依赖的爬虫系统。
 

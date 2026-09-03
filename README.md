@@ -12,7 +12,7 @@ FGDigitalFetcher 是一个用 Go 编写的农产品价格抓取服务。它从�
 - **反爬防御**：请求间隔带随机抖动（[-21%, +100%)），时序接近真人，降低被封概率
 - **数据清洗管线**：去空白 → 内容校验 → 字段校验 → 类型转换 → 归一化，可插拔组合
 - **SQLite 持久化**：WAL 模式、软删除、URL 去重（TTL），零外部依赖
-- **主动拉取模式**：Scheduler 定时轮询 API 层拉取任务（规划中）
+- **主动拉取模式**：自建 HTTP API + Scheduler 常驻调度，任务入队 → 定时拉取 → 抓取 → 入库全自动
 
 ## 技术栈
 
@@ -60,8 +60,8 @@ go run ./cmd/fetcher --url https://www.cnhnb.com/hangqing/lajiao/ --save
 
 ```mermaid
 flowchart TB
-    API["API 层（其他团队）"]
-    SVC["Service 层（Scheduler，规划中）"]
+    API["HTTP API（自建）"]
+    SVC["Service 层（Scheduler 常驻调度）"]
     ORCH["Orchestrator 编排中心<br/>URL 校验 → 路由 → 限流（抖动）<br/>→ 抓取 → 提取 → Pipeline 清洗"]
     CRL["Crawler 层：fetcher → extractor → pipeline<br/>Store 层：SQLite 持久化 + 去重"]
 
@@ -90,11 +90,13 @@ flowchart TB
 ```
 fetcher/
 ├── cmd/
-│   └── fetcher/
-│       └── main.go               # 正式 CLI 入口（--site / --province / --category / --search 等）
+│   ├── fetcher/
+│   │   └── main.go               # 一次性 CLI 入口（--site / --province / --category / --search 等）
+│   └── fetcherd/
+│       └── main.go               # 常驻服务入口（HTTP API + Scheduler）
 ├── internal/
 │   ├── crawler/
-│   │   ├── fetcher/              # 抓取层：HTTPFetcher（已实现）、BrowserFetcher（预留）
+│   │   ├── fetcher/              # 抓取层：HTTPFetcher、BrowserFetcher（chromedp，Edge/Chrome）
 │   │   ├── extractor/            # 抽取层
 │   │   │   ├── interface.go      # Extractor 接口 + ProvinceURLBuilder / CategoryURLBuilder
 │   │   │   ├── registry.go       # 注册表：Register / Match / All
@@ -111,11 +113,16 @@ fetcher/
 │   │   │           ├── categories.go   # 分类→catid 映射 + kw 关键词搜索
 │   │   │           └── testdata/       # 真实页面 fixture
 │   │   ├── orchestrator/         # 编排中心：完整流水线 + 限流抖动
-│   │   └── pipeline/             # 清洗管线：5 个可插拔 Step
+│   │   ├── pipeline/             # 清洗管线：5 个可插拔 Step
+│   │   └── middleware/           # 站点级限流器（跨并发任务错峰）
 │   ├── geo/                      # 省份别名归一化（简称/官方全称 → 短名）
-│   ├── model/                    # 数据模型：Page、ScrapeResult、FieldError 等
-│   ├── store/                    # 持久化层：SQLite 实现 + 接口抽象
-│   └── service/                  # Service 层（调度 & 编排，规划中）
+│   ├── model/                    # 数据模型：Page、ScrapeResult、Task、FieldError 等
+│   ├── store/                    # 持久化层：SQLite 实现 + 接口抽象（结果 + 任务）
+│   ├── task/                     # 语义请求 → URL 列表展开（CLI 与 API 共用）
+│   └── service/                  # Service 层：Scheduler + HTTP API
+├── config/
+│   └── config.go                 # 配置结构 + Default + Load（YAML）
+├── config.yaml                   # 配置文件示例
 ├── docs/
 │   ├── architecture.md           # 架构设计文档
 │   └── dev-plan.md               # 开发计划
@@ -160,8 +167,8 @@ fetcher/
 | Pipeline 管线层 | ✅ 完成 |
 | Store 持久化层（SQLite） | ✅ 完成 |
 | 全国省份遍历 + 品种中文搜索 | ✅ 完成 |
-| Service 调度层（对接 API） | 🔜 规划中 |
-| BrowserFetcher（SPA 页面） | 🔜 规划中 |
+| Service 调度层 + HTTP API | ✅ 完成 |
+| BrowserFetcher（SPA 页面，Edge/Chrome） | ✅ 完成 |
 
 ## 合规说明
 
