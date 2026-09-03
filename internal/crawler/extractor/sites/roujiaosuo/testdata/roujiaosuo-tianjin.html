@@ -1,0 +1,591 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="X-UA-Compatible" content="IE=8">
+<meta name=”renderer” content=”webkit”>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8" />
+<title>商城搜索_肉交所</title>
+<meta http-equiv="mobile-agent" content="format=html5;url=http://m.roujiaosuo.com/search.php?action=mod16">
+<meta property="og:type" content="image"/>
+<meta property="og:image" content=" http://www.roujiaosuo.com/rjslogo.png "/>
+<!--[if lte IE 6]>
+<link rel="stylesheet" type="text/css" href="https://www.roujiaosuo.com/skin/default/ie6.css"/>
+<![endif]-->
+<script type="text/javascript" src="https://www.roujiaosuo.com/file/script/config.js"></script>
+<script type="text/javascript" src="https://www.roujiaosuo.com/file/script/common.js"></script>
+<script type="text/javascript" src="https://www.roujiaosuo.com/file/script/page.js"></script>
+<link href="https://www.roujiaosuo.com/skin/default//assets/css/index.css" rel="stylesheet" />
+<link href="https://www.roujiaosuo.com/skin/default//assets/css/public.css" rel="stylesheet" />
+<script src="https://www.roujiaosuo.com/skin/default//assets/js/jquery.min.js"></script>
+<script src="https://www.roujiaosuo.com/skin/default//assets/js/SuperSlide.min.js"></script>
+</head>
+<style>
+#pagewh1{
+background: #fab742;
+    color: #fff;
+}
+</style>
+<body>
+<div class="m head_s" id="destoon_space"></div>
+<div class="mini-top-nav">
+<div class="wm-1200">
+<div class="fl left-log-reg" id="destoon_member">
+<span>欢迎来到肉交所！</span>
+<span><a href="https://www.roujiaosuo.com/member/login.php" class="mini-login yellow">立即登录</a></span><span> <a href="https://www.roujiaosuo.com/member/register.php" class="mini-reg green">免费注册</a> </span>
+</div>
+<div class="fr top-tel">
+<i class="icon-tel"></i>
+<span>客服热线：<em>400-166-9656</em></span>
+</div>
+<div class="fr " id="dw_qun">
+<ul id="top-nav-down">
+<li class="fl" style="text-align:right;"><a href="https://www.roujiaosuo.com/member">我的账户</a></li>
+<li class="dw_Cbg eq1">
+<h1><i class="icon1"></i><span>下载手机APP</span></h1>
+<div>
+<dl>
+<dt><img src="https://www.roujiaosuo.com/skin/default//assets/images/wx-down.png" alt=""></dt>
+<dd>手机扫码下载</dd>
+<dd>用手机也能交易<dd>
+</dl>
+</div>
+</li>
+</ul>
+</div>
+</div>
+</div>
+<div class="wm-1200 top-log-box">
+<div class="fl logo-icon">
+<a href="https://www.roujiaosuo.com/"><img src="https://www.roujiaosuo.com/skin/default//assets/images/logo.png" alt=""></a>
+</div>
+<div class="fr search-right">
+<span class="fl search-box">
+<form id="destoon_search" action="https://www.roujiaosuo.com/mall/search.php" onsubmit="return Dsearch(1);">
+<input type="hidden" name="spread" value="0" id="destoon_spread"/>
+<input type="hidden" id="DT_PATH" value="https://www.roujiaosuo.com/"/>
+<div class="fl selectul"id="show_S" onclick="show_seacher();">
+<a id="first-a" href="javascript:;" onclick="exportScore(16);">商城</a>
+<a href="javascript:;" class="left-a" onclick="exportScore(5);">供应</a><a href="javascript:;" class="left-a" onclick="exportScore(6);">采购</a><a href="javascript:;" class="left-a" onclick="exportScore(24);">设备</a><a href="javascript:;" class="left-a" onclick="exportScore(21);">资讯</a></div>
+<input type="text" class="top-search fl" autocomplete="off" onblur="lessposal()" onpropertychange="Goproposal(this.value,16);" oninput="Goproposal(this.value,16);" placeholder="请输入关键字" name="kw" value="" id="destoon_kw">
+<button class="top-btn-search fl">
+<i class="search-icon"></i>
+搜索
+</button>
+<div class="fl selectul showkw_ul" id="show_kw" style="display:none;margin-left:80px;width:235px;height:auto;background:#f4f4f6;">
+<ul id="show_kwcon">
+</ul>
+</div>
+</form>
+</span>
+<span class="write-note">
+<a href="#" id="showtabbt">
+<i class="need-icon"></i>
+发布信息
+</a>
+<ul id="top-nav-down2">
+<li>
+<div id="showtab">
+<dl class="showtabdl" id="pushorder">
+</dl>
+</div>
+</li>
+</ul>
+</span>
+</div>
+</div>
+<script src="https://www.roujiaosuo.com/skin/default//assets/js/seacher_kws.js"></script>
+<style>
+.mid16{
+background: #37ae5b;
+}
+</style>
+<div class="menu-box" style="z-index:888;">
+<div class="wm-1200 menu-nav ft18">
+<ul>
+<li class="mid1"><a href="https://www.roujiaosuo.com/">网站首页</a></li>
+<li class="mid5"><a href="https://www.roujiaosuo.com/sell/">供应信息</a></li>
+<li class="mid6"><a href="https://www.roujiaosuo.com/buy/">采购信息</a></li>
+<li class="mid24"><a href="https://www.roujiaosuo.com/mechan/">肉类设备</a></li>
+<li class="mid21"><a href="https://www.roujiaosuo.com/news/">行情资讯</a></li>
+</ul>
+</div>
+</div><link href="https://www.roujiaosuo.com/skin/default//assets/css/product.css" rel="stylesheet" />
+<link href="https://www.roujiaosuo.com/skin/default//assets/css/mall.css" rel="stylesheet" />
+<style>
+#jgsl3{
+    border: 1px solid #059a32;
+    color: #059a32;
+    background-position: -35px -337px;
+}
+#pagewh1{
+background: #fab742;
+    color: #fff;
+}
+
+
+.catid_0{
+height: 25px;
+background: #fff;
+border: 1px solid #059a32;
+border-radius: 20px;
+font-size: 12px;
+color: #059a32;
+}
+
+   .catidsone_0{
+
+    height: 25px;
+background: #fff;
+border: 1px solid #059a32;
+border-radius: 20px;
+font-size: 12px;
+color: #059a32;
+
+}
+.chandi_0{
+ height: 25px;
+background: #fff;
+border: 1px solid #059a32;
+border-radius: 20px;
+font-size: 12px;
+color: #059a32;
+}
+.type_{
+height: 25px;
+background: #fff;
+border: 1px solid #059a32;
+border-radius: 20px;
+font-size: 12px;
+color: #059a32;
+}
+.cangku_3{
+ height: 25px;
+background: #fff;
+border: 1px solid #059a32;
+border-radius: 20px;
+font-size: 12px;
+color: #059a32;
+}
+
+</style>
+<div>
+</div>
+<div class="wm-1200">
+<div class="st-crumbs"><i></i>您当前的位置：
+<a href="https://www.roujiaosuo.com/news/">首页</a><em>></em>
+<a href="https://www.roujiaosuo.com/mall/">商城</a> <em>></em>
+</div> </div>
+<div class="wm-1200">
+<div class="pro-search fl">
+<form action="">
+<button class="btn-search fl">
+<i class="search-icon icon-bg"></i>
+</button>
+<span class="top-search fl">
+<span class="fl" style="margin-right:15px;">筛选条件</span>
+<span class="chooseitem">天津<i id="clcangku"></i></span> <em> </em></span>
+</form>
+</div>
+</div>
+<div class="wm-1200">
+<div class="selector-box pro-bottom">
+<div class="pro-slide">
+<div class="hd">
+<ul><span class="sum-leimu"><i class="icon icon-bg zl-icon"></i>产品分类</span>
+<input name="catid" id="catid_1" type="hidden" value="0"/><span id="load_category_1"><li class="catid_001"><a href="javascript:SendLookUp(0)">全部</a></li><li class="catid_2293"><a href="javascript:SendLookUp(2293)">猪产品</a></li><li class="catid_2237"><a href="javascript:SendLookUp(2237)">牛产品</a></li><li class="catid_2295"><a href="javascript:SendLookUp(2295)">羊产品</a></li><li class="catid_2358"><a href="javascript:SendLookUp(2358)">鸡产品</a></li><li class="catid_2297"><a href="javascript:SendLookUp(2297)">鸭产品</a></li><li class="catid_2374"><a href="javascript:SendLookUp(2374)">水产品</a></li><li class="catid_2460"><a href="javascript:SendLookUp(2460)">马产品</a></li><li class="catid_2388"><a href="javascript:SendLookUp(2388)">其它肉类</a></li></span><script type="text/javascript">var category_moduleid = new Array;category_moduleid[1]="16";var category_title = new Array;category_title[1]='不限分类';var category_extend = new Array;category_extend[1]='b18bBhNVn7raycMJM-P-pdqkeka4EysDIOppFB4WcqTPA';var category_catid = new Array;category_catid[1]='0';var category_deep = new Array;category_deep[1]='0';</script><script type="text/javascript" src="https://www.roujiaosuo.com/file/script/category.js"></script> </ul>
+</div>
+<div class="bd">
+<div>
+<div class="list-selector">
+<input name="catid" id="catid_2" type="hidden" value="0"/><span id="load_category_2"></span><script type="text/javascript">category_moduleid[2]="16";category_title[2]='不限分类';category_extend[2]='8a5f-S-4iU9f9HAijZ3OYDBJoo7LJXc2KWiC6q-S-6ZNn-S-4';category_catid[2]='0';category_deep[2]='0';</script>
+<div class="select clearfix">
+<span class="sum-leimu leimu-margin"><i class="icon icon-bg icon-candi"></i>产品产地</span>
+<div class="selector-con ">
+<ul class="clearfix selector-width"><li><a href="javascript:SendLookchandi(-1)" class="chandi_001">全部</a></li><li value="0"><a href="javascript:SendLookchandi(0)" class="chandi_0">中国</a></li><li value="1"><a href="javascript:SendLookchandi(1)" class="chandi_1">德国</a></li><li value="2"><a href="javascript:SendLookchandi(2)" class="chandi_2">丹麦</a></li><li value="3"><a href="javascript:SendLookchandi(3)" class="chandi_3">西班牙</a></li><li value="4"><a href="javascript:SendLookchandi(4)" class="chandi_4">荷兰</a></li><li value="5"><a href="javascript:SendLookchandi(5)" class="chandi_5">英国</a></li><li value="6"><a href="javascript:SendLookchandi(6)" class="chandi_6">美国</a></li><li value="7"><a href="javascript:SendLookchandi(7)" class="chandi_7">法国</a></li><li value="8"><a href="javascript:SendLookchandi(8)" class="chandi_8">爱尔兰</a></li><li value="9"><a href="javascript:SendLookchandi(9)" class="chandi_9">新西兰</a></li><li value="10"><a href="javascript:SendLookchandi(10)" class="chandi_10">智利</a></li><li value="11"><a href="javascript:SendLookchandi(11)" class="chandi_11">阿根廷</a></li><li value="12"><a href="javascript:SendLookchandi(12)" class="chandi_12">乌拉圭</a></li><li value="13"><a href="javascript:SendLookchandi(13)" class="chandi_13">加拿大</a></li><li value="14"><a href="javascript:SendLookchandi(14)" class="chandi_14">澳大利亚</a></li><li value="15"><a href="javascript:SendLookchandi(15)" class="chandi_15">巴西</a></li><li value="16"><a href="javascript:SendLookchandi(16)" class="chandi_16">墨西哥</a></li><li value="17"><a href="javascript:SendLookchandi(17)" class="chandi_17">印度</a></li><li value="18"><a href="javascript:SendLookchandi(18)" class="chandi_18">缅甸</a></li><li value="19"><a href="javascript:SendLookchandi(19)" class="chandi_19">巴基斯坦</a></li><li value="20"><a href="javascript:SendLookchandi(20)" class="chandi_20">印尼</a></li><li value="21"><a href="javascript:SendLookchandi(21)" class="chandi_21">马来西亚</a></li><li value="22"><a href="javascript:SendLookchandi(22)" class="chandi_22">西非</a></li><li value="23"><a href="javascript:SendLookchandi(23)" class="chandi_23">乌克兰</a></li><li value="24"><a href="javascript:SendLookchandi(24)" class="chandi_24">俄罗斯</a></li><li value="25"><a href="javascript:SendLookchandi(25)" class="chandi_25">哈萨克斯坦</a></li><li value="26"><a href="javascript:SendLookchandi(26)" class="chandi_26">比利时</a></li><li value="27"><a href="javascript:SendLookchandi(27)" class="chandi_27">挪威</a></li><li value="28"><a href="javascript:SendLookchandi(28)" class="chandi_28">菲律宾</a></li><li value="29"><a href="javascript:SendLookchandi(29)" class="chandi_29">爱尔兰</a></li><li value="30"><a href="javascript:SendLookchandi(30)" class="chandi_30">苏格兰</a></li><li value="31"><a href="javascript:SendLookchandi(31)" class="chandi_31">法罗群岛</a></li><li value="32"><a href="javascript:SendLookchandi(32)" class="chandi_32">冰岛</a></li><li value="33"><a href="javascript:SendLookchandi(33)" class="chandi_33">韩国</a></li><li value="34"><a href="javascript:SendLookchandi(34)" class="chandi_34">日本</a></li><li value="35"><a href="javascript:SendLookchandi(35)" class="chandi_35">孟加拉</a></li><li value="36"><a href="javascript:SendLookchandi(36)" class="chandi_36">厄瓜多尔</a></li><li value="37"><a href="javascript:SendLookchandi(37)" class="chandi_37">越南</a></li><li value="38"><a href="javascript:SendLookchandi(38)" class="chandi_38">塞尔维亚</a></li><li value="39"><a href="javascript:SendLookchandi(39)" class="chandi_39">哥斯达黎加</a></li><li value="40"><a href="javascript:SendLookchandi(40)" class="chandi_40">南非</a></li><li value="41"><a href="javascript:SendLookchandi(41)" class="chandi_41">罗马尼亚</a></li><li value="42"><a href="javascript:SendLookchandi(42)" class="chandi_42">蒙古</a></li><li value="43"><a href="javascript:SendLookchandi(43)" class="chandi_43">芬兰</a></li><li value="44"><a href="javascript:SendLookchandi(44)" class="chandi_44">泰国</a></li><li value="45"><a href="javascript:SendLookchandi(45)" class="chandi_45">白俄罗斯</a></li><li value="46"><a href="javascript:SendLookchandi(46)" class="chandi_46">纳米比亚</a></li><li value="47"><a href="javascript:SendLookchandi(47)" class="chandi_47">奥地利</a></li><li value="48"><a href="javascript:SendLookchandi(48)" class="chandi_48">意大利</a></li><li value="49"><a href="javascript:SendLookchandi(49)" class="chandi_49">巴拿马</a></li><li value="50"><a href="javascript:SendLookchandi(50)" class="chandi_50">玻利维亚</a></li><li value="51"><a href="javascript:SendLookchandi(51)" class="chandi_51">奥地利</a></li><li value="52"><a href="javascript:SendLookchandi(52)" class="chandi_52">立陶宛</a></li><li value="53"><a href="javascript:SendLookchandi(53)" class="chandi_53">葡萄牙</a></li><li value="54"><a href="javascript:SendLookchandi(54)" class="chandi_54">哥伦比亚</a></li><li value="55"><a href="javascript:SendLookchandi(55)" class="chandi_55">瑞士</a></li><li value="56"><a href="javascript:SendLookchandi(56)" class="chandi_56">拉脱维亚</a></li><li value="57"><a href="javascript:SendLookchandi(57)" class="chandi_57">土耳其</a></li><li value="58"><a href="javascript:SendLookchandi(58)" class="chandi_58">塞内加尔</a></li><li value="59"><a href="javascript:SendLookchandi(59)" class="chandi_59">匈牙利</a></li><li value="60"><a href="javascript:SendLookchandi(60)" class="chandi_60">维列纳-朗多尼亚</a></li><li value="61"><a href="javascript:SendLookchandi(61)" class="chandi_61">伊朗</a></li><li value="62"><a href="javascript:SendLookchandi(62)" class="chandi_62">秘鲁</a></li><li value="63"><a href="javascript:SendLookchandi(63)" class="chandi_63">沙特阿拉伯</a></li></ul> </div>
+<a class="fr more j-btn-more icon-bg icon-more" href="">展开</a>
+</div>
+<div class="clear"></div>
+<div class="select clearfix" style="border-bottom:none;">
+<span class="sum-leimu leimu-margin"><i class="icon icon-bg icon-cangku"></i>仓库地点 </span>
+<div class="selector-con ">
+<input name="areaid" id="areaid_2" type="hidden" value="0"/><span id="load_area_2"><ul class="clearfix selector-width"><li><a href="javascript:SendLookCp(0)" class="cangku_0">全部</a></li><li value="1"><a href="javascript:SendLookCp(1)" class="cangku_1">北京</a></li><li value="2"><a href="javascript:SendLookCp(2)" class="cangku_2">上海</a></li><li value="3"><a href="javascript:SendLookCp(3)" class="cangku_3">天津</a></li><li value="4"><a href="javascript:SendLookCp(4)" class="cangku_4">重庆</a></li><li value="5"><a href="javascript:SendLookCp(5)" class="cangku_5">河北</a></li><li value="6"><a href="javascript:SendLookCp(6)" class="cangku_6">山西</a></li><li value="7"><a href="javascript:SendLookCp(7)" class="cangku_7">内蒙古</a></li><li value="8"><a href="javascript:SendLookCp(8)" class="cangku_8">辽宁</a></li><li value="9"><a href="javascript:SendLookCp(9)" class="cangku_9">吉林</a></li><li value="10"><a href="javascript:SendLookCp(10)" class="cangku_10">黑龙江</a></li><li value="11"><a href="javascript:SendLookCp(11)" class="cangku_11">江苏</a></li><li value="12"><a href="javascript:SendLookCp(12)" class="cangku_12">浙江</a></li><li value="13"><a href="javascript:SendLookCp(13)" class="cangku_13">安徽</a></li><li value="14"><a href="javascript:SendLookCp(14)" class="cangku_14">福建</a></li><li value="15"><a href="javascript:SendLookCp(15)" class="cangku_15">江西</a></li><li value="16"><a href="javascript:SendLookCp(16)" class="cangku_16">山东</a></li><li value="17"><a href="javascript:SendLookCp(17)" class="cangku_17">河南</a></li><li value="18"><a href="javascript:SendLookCp(18)" class="cangku_18">湖北</a></li><li value="19"><a href="javascript:SendLookCp(19)" class="cangku_19">湖南</a></li><li value="20"><a href="javascript:SendLookCp(20)" class="cangku_20">广东</a></li><li value="21"><a href="javascript:SendLookCp(21)" class="cangku_21">广西</a></li><li value="22"><a href="javascript:SendLookCp(22)" class="cangku_22">海南</a></li><li value="23"><a href="javascript:SendLookCp(23)" class="cangku_23">四川</a></li><li value="24"><a href="javascript:SendLookCp(24)" class="cangku_24">贵州</a></li><li value="25"><a href="javascript:SendLookCp(25)" class="cangku_25">云南</a></li><li value="26"><a href="javascript:SendLookCp(26)" class="cangku_26">西藏</a></li><li value="27"><a href="javascript:SendLookCp(27)" class="cangku_27">陕西</a></li><li value="28"><a href="javascript:SendLookCp(28)" class="cangku_28">甘肃</a></li><li value="29"><a href="javascript:SendLookCp(29)" class="cangku_29">青海</a></li><li value="30"><a href="javascript:SendLookCp(30)" class="cangku_30">宁夏</a></li><li value="31"><a href="javascript:SendLookCp(31)" class="cangku_31">新疆</a></li><li value="32"><a href="javascript:SendLookCp(32)" class="cangku_32">台湾</a></li><li value="33"><a href="javascript:SendLookCp(33)" class="cangku_33">香港</a></li><li value="34"><a href="javascript:SendLookCp(34)" class="cangku_34">澳门</a></li></ul> </span><script type="text/javascript">area_title[2]='所在地区';area_extend[2]='d4497R-P-f9e5C5Iae7Mwtkvd-S-F0-P-zQ2N-S-U7lvo0mIOOE';area_areaid[2]='0';area_deep[2]='0';</script> </div>
+<a class="fr more j-btn-more icon-bg icon-more" href="">展开</a>
+</div>
+<div class="clear"></div>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+<script>
+
+$('#cltypeid').click(function(){
+  cltypeid();
+});
+$('#clcangku').click(function(){
+  clcangku();
+});
+$('#clchandi').click(function(){
+  clchandi();
+});
+$('#clcat').click(function(){
+  clcat();
+});
+$('#clkw').click(function(){
+  clkw();
+});
+
+</script>
+<div id="lookUp" style="display:none;"></div>
+<div class="wm-1200">
+<div class="meat-list-box pro-bottom">
+<div class="order-sort-menu ft16">
+<div class="order-left ">
+<h3 class="order-title">产品列表</h3>
+<p class="oreder-search-shuju">共搜到<span>13</span>条数据</p>
+</div>
+<div class="order-left">
+<p class="danjia icon-jg" id="jgsl6" onclick="javascript:SendLookPrice();" style="cursor:pointer">数量</p>
+<p class="danjia icon-jg" id="jgsl2" onclick="javascript:SendLookPrice2();" style="cursor:pointer">价格</p>
+<p class="fanwei"><span>价格范围</span>
+<input class="select-price" type="text" name="minprice" id="minprice" value="0"><span>-</span>
+<input class="select-price" type="text" name="maxprice" id="maxprice" value="0">
+<button class="fanwei-bottom fl" onclick="javascript:SendLookPrice();">确定</button>
+</p>
+</div>
+</div>
+<div class="meat-list-main">
+<ul class="meat-list-title fl">
+<li><em>|</em>产品名称</li>
+<li><em>|</em>产地</li>
+<li><em>|</em>仓库位置</li>
+<li><em>|</em>数量</li>
+<li><em>|</em>价格</li>
+<li><em>|</em>供应商</li>
+<li class="last-caozuo">操作</li>
+</ul>
+<ul class="meat-list-ul fl">
+<li class="fl">
+<a href="https://www.roujiaosuo.com/mall/show/18181/"><img src="https://www.roujiaosuo.com/file/upload/202506/18/16521131185364.png" alt="绵羊拐骨 686厂" /></a>
+<p class="title">绵羊拐骨 686厂</p>
+<p>
+<span class="price"> 16500 元/吨</span>
+<span class="fr">数量：10 吨</span>
+</p>
+<p>
+仓库：天津 <span class="fr">产地：中国</span>
+</p>
+</li>
+<li class="fl">
+<a href="https://www.roujiaosuo.com/mall/show/18222/"><img src="https://www.roujiaosuo.com/file/upload/202508/05/14003861156141.jpg" alt="羔羊腿骨 86厂" /></a>
+<p class="title">羔羊腿骨 86厂</p>
+<p>
+<span class="price"> 21500 元/吨</span>
+<span class="fr">数量：2 吨</span>
+</p>
+<p>
+仓库：天津 <span class="fr">产地：新西兰</span>
+</p>
+</li>
+<li class="fl">
+<a href="https://www.roujiaosuo.com/mall/show/10042/"><img src="https://www.roujiaosuo.com/file/upload/202510/25/1415123664731.jpg" alt="牛肋排边肉 1265厂" /></a>
+<p class="title">牛肋排边肉 1265厂</p>
+<p>
+<span class="price"> 57000 元/吨</span>
+<span class="fr">数量：6 吨</span>
+</p>
+<p>
+仓库：天津 <span class="fr">产地：澳大利亚</span>
+</p>
+</li>
+<li class="fl">
+<a href="https://www.roujiaosuo.com/mall/show/15948/"><img src="https://www.roujiaosuo.com/file/upload/202509/29/10123412185364.png" alt="牛膝盖骨 1265厂" /></a>
+<p class="title">牛膝盖骨 1265厂</p>
+<p>
+<span class="price"> 23500 元/吨</span>
+<span class="fr">数量：10 吨</span>
+</p>
+<p>
+仓库：天津 <span class="fr">产地：澳大利亚</span>
+</p>
+</li>
+<li class="fl">
+<a href="https://www.roujiaosuo.com/mall/show/11604/"><img src="https://www.roujiaosuo.com/file/upload/202411/27/09123222112370.jpg" alt="牛胸口油 1265厂" /></a>
+<p class="title">牛胸口油 1265厂</p>
+<p>
+<span class="price"> 124000 元/吨</span>
+<span class="fr">数量：3 吨</span>
+</p>
+<p>
+仓库：天津 <span class="fr">产地：澳大利亚</span>
+</p>
+</li>
+<li class="fl">
+<a href="https://www.roujiaosuo.com/mall/show/18331/"><img src="https://www.roujiaosuo.com/file/upload/202512/18/1629095164731.jpg" alt="牛脖骨 243厂" /></a>
+<p class="title">牛脖骨 243厂</p>
+<p>
+<span class="price"> 22500 元/吨</span>
+<span class="fr">数量：6 吨</span>
+</p>
+<p>
+仓库：天津 <span class="fr">产地：澳大利亚</span>
+</p>
+</li>
+<li class="fl">
+<a href="https://www.roujiaosuo.com/mall/show/18332/"><img src="https://www.roujiaosuo.com/file/upload/202512/18/1633261564731.jpg" alt="羔羊脊骨 137厂" /></a>
+<p class="title">羔羊脊骨 137厂</p>
+<p>
+<span class="price"> 23500 元/吨</span>
+<span class="fr">数量：3 吨</span>
+</p>
+<p>
+仓库：天津 <span class="fr">产地：新西兰</span>
+</p>
+</li>
+<li class="fl">
+<a href="https://www.roujiaosuo.com/mall/show/18099/"><img src="https://www.roujiaosuo.com/file/upload/202508/05/13525073112370.jpg" alt="老羊肚 86厂" /></a>
+<p class="title">老羊肚 86厂</p>
+<p>
+<span class="price"> 37500 元/吨</span>
+<span class="fr">数量：6 吨</span>
+</p>
+<p>
+仓库：天津 <span class="fr">产地：新西兰</span>
+</p>
+</li>
+<li class="fl">
+<a href="https://www.roujiaosuo.com/mall/show/11317/"><img src="https://www.roujiaosuo.com/file/upload/202303/09/13290375132017.jpg" alt="牛肩胛骨 2595厂" /></a>
+<p class="title">牛肩胛骨 2595厂</p>
+<p>
+<span class="price"> 15800 元/吨</span>
+<span class="fr">数量：1 吨</span>
+</p>
+<p>
+仓库：天津 <span class="fr">产地：阿根廷</span>
+</p>
+</li>
+<li class="fl">
+<a href="https://www.roujiaosuo.com/mall/show/9701/"><img src="https://www.roujiaosuo.com/file/upload/202408/30/14050783112237.jpg" alt="牛西冷骨 2595厂" /></a>
+<p class="title">牛西冷骨 2595厂</p>
+<p>
+<span class="price"> 16300 元/吨</span>
+<span class="fr">数量：1 吨</span>
+</p>
+<p>
+仓库：天津 <span class="fr">产地：阿根廷</span>
+</p>
+</li>
+<li class="fl">
+<a href="https://www.roujiaosuo.com/mall/show/9702/"><img src="https://www.roujiaosuo.com/file/upload/202209/03/16432042112370.jpg" alt="牛腰椎骨 2595厂" /></a>
+<p class="title">牛腰椎骨 2595厂</p>
+<p>
+<span class="price"> 13300 元/吨</span>
+<span class="fr">数量：1 吨</span>
+</p>
+<p>
+仓库：天津 <span class="fr">产地：阿根廷</span>
+</p>
+</li>
+<li class="fl">
+<a href="https://www.roujiaosuo.com/mall/show/14577/"><img src="https://www.roujiaosuo.com/file/upload/202402/28/09274871172735.jpg" alt="牛脖骨 2595厂" /></a>
+<p class="title">牛脖骨 2595厂</p>
+<p>
+<span class="price"> 19300 元/吨</span>
+<span class="fr">数量：1 吨</span>
+</p>
+<p>
+仓库：天津 <span class="fr">产地：阿根廷</span>
+</p>
+</li>
+<li class="fl">
+<a href="https://www.roujiaosuo.com/mall/show/10841/"><img src="https://www.roujiaosuo.com/file/upload/202407/19/1121356080619.jpg" alt="牛前蹄 032厂" /></a>
+<p class="title">牛前蹄 032厂</p>
+<p>
+<span class="price"> 15500 元/吨</span>
+<span class="fr">数量：0 吨</span>
+</p>
+<p>
+仓库：天津 <span class="fr">产地：俄罗斯</span>
+</p>
+</li>
+</ul>
+</div>
+</div>
+<div class="meat-list-main">
+<div class="list-page">
+</div>
+</div>
+<input class="select-price" type="hidden" name="catid" id="catid" value="0">
+<input class="select-price" type="hidden" name="chandi" id="chandi" value="0">
+<input class="select-price" type="hidden" name="typeid" id="typeid" value="">
+<input class="select-price" type="hidden" name="cangku" id="cangku" value="3">
+<input class="select-price" type="hidden" name="moduleid" id="moduleid" value="16">
+</div>
+<script type="text/javascript">
+    $(function() {
+        function topnavdown(a, b, c, d) {
+            $(a).children(b).each(function() {
+                var a1 = $(this).children(c),
+                    b2 = $(this).children(d),
+                    index = $(this).index();
+                if (a1.html())
+                    $(this).hover(function() {
+                        a1.show();
+                        index == 0 && $(this).css({
+                            'background-position': '0px -59px'
+                        });
+                        index == 1 && $(this).css({
+                            'background-position': '0px -121px'
+                        });
+                        b2.css({
+                            'color': '#cfcfcf'
+                        });
+                    }, function() {
+                        a1.hide();
+                        index == 0 && $(this).css({
+                            'background-position': '0px -28px'
+                        });
+                        index == 1 && $(this).css({
+                            'background-position': '0px -90px'
+                        });
+                        b2.css({
+                            'color': '#7a7a7a'
+                        });
+                    });
+            });
+        }
+        topnavdown('#top-nav-down', 'li', 'div', 'h1');
+    })
+    </script>
+<script type="text/javascript" src="https://www.roujiaosuo.com/skin/default//assets/js/tourismlist.js"></script>
+<div class="h50 clear"></div>
+<div class="footer">
+<div class="wm-1200 footer-nav">
+<dl class="footer-nav-list">
+<dt>
+<i class="icon1"></i>
+关于我们
+</dt>
+<dd><a href="https://www.roujiaosuo.com/about/53.html">公司证件</a></dd>
+<dd><a href="https://www.roujiaosuo.com/about/27.html">公司介绍</a></dd>
+<dd><a href="https://www.roujiaosuo.com/about/6.html">联系我们</a></dd>
+<dd><a href="https://www.roujiaosuo.com/about/index.html">基本帮助</a></dd>
+</dl>
+<dl class="footer-nav-list">
+<dt>
+<i class="icon2"></i>
+我要采购
+</dt>
+<dd><a href="https://www.roujiaosuo.com/34.html">合作邀请</a></dd>
+<dd><a href="https://www.roujiaosuo.com/special/list.php?catid=2386">商城入驻</a></dd>
+</dl>
+<dl class="footer-nav-list">
+<dt>
+<i class="icon3"></i>
+帮助中心
+</dt>
+<dd><a href="https://www.roujiaosuo.com/about/23.html">注册流程</a></dd>
+<dd><a href="https://www.roujiaosuo.com/about/25.html">修改账号信息</a></dd>
+</dl>
+<dl class="footer-nav-list last-dl">
+<dt>
+<i class="icon4"></i>
+关注我们
+</dt>
+<div class="clearfix footer-sys">
+<div class="fr">
+<div class="sys-img">
+<img src="https://www.roujiaosuo.com/skin/default//assets/images/wx-ewm.png" alt="">
+</div>
+<div>关注公众号</div>
+</div>
+<div class="fr">
+<div class="sys-img">
+<img src="https://www.roujiaosuo.com/skin/default//assets/images/wx-down.png" alt="">
+</div>
+<div>扫描下载APP</div>
+</div>
+</div>
+</dl>
+<div style="clear: both; display:flex;justify-content: flex-end;color: #FFFFFF; margin-right:60px;padding-top:10px;">
+开发者：网金（北京）科技有限公司 版本：1.92<a href="http://www.roujiaosuo.com/about/68.html" style="color:#ffffff; margin-left: 15px; margin-right: 15px;">权限详情</a>|<a style="color:#ffffff; margin-left: 15px;" href="http://www.roujiaosuo.com/about/68.html">隐私政策</a>
+</div>
+</div>
+</div>
+<div class="footer-bottom">
+<div class="wm-1200 footer-powby clearfix">
+<div class="h25 clear"></div>
+<div class="fl fb-left-menu">
+<ul>
+<li><a href="https://www.roujiaosuo.com/">网站首页</a></li>
+<li><a href="https://www.roujiaosuo.com/about/53.html" class="gray">公司证件</a></li>
+<li><a href="https://www.roujiaosuo.com/about/27.html" class="gray">公司介绍</a></li>
+<li><a href="https://www.roujiaosuo.com/about/6.html" class="gray">联系我们</a></li>
+<li><a href="https://www.roujiaosuo.com/about/index.html" class="gray">基本帮助</a></li>
+<li><a href="https://www.roujiaosuo.com/sitemap/">网站地图</a></li>
+</ul>
+<div class="h10 clear"></div>
+<div class="powby-text">
+COPYRIGHT © 肉交所 网金（北京）科技有限公司 . <a href="https://beian.miit.gov.cn" target="_blank" style="color: #aaaaaa;">京ICP备15000058号-15</a>
+</div>
+</div>
+<div class="fr fb-right-img">
+<ul>
+<li>
+<a href="https://www.12377.cn/" target="_blank">
+<img src="http://www.roujiaosuo.com/file/upload/202310/17/113801591.jpg" alt="" width="108" height="42">
+</a>
+</li>
+<li>
+<a href="http://www.chinameat.net" target="_blank">
+<img src="http://www.roujiaosuo.com/file/upload/202310/17/113927961.jpg" alt="" width="108" height="42">
+</a>
+</li>
+<li><img src="https://www.roujiaosuo.com/skin/default//assets/images/i-1.png" alt=""></li>
+<li><img src="https://www.roujiaosuo.com/skin/default//assets/images/i-3.png" alt=""></li>
+</ul>
+</div>
+</div>
+</div>
+<div class="float_dowm">
+<img src="https://www.roujiaosuo.com/skin/default//assets/images/app_down.png" alt="" onclick="showHiden();">
+</div>
+<script src="https://www.roujiaosuo.com/skin/default//assets/js/index.js"></script>
+<script src="https://www.roujiaosuo.com/skin/default//assets/js/layer.js"></script>
+<script type="text/javascript">
+//底部菜单
+$(".fb-left-menu ul li:last-child").css("border-right","none");
+</script>
+<script type="text/javascript">
+GoMobile('http://m.roujiaosuo.com/search.php?action=mod16');
+var searchid = 16;
+</script>
+<script type="text/javascript">
+</script>
+<script>
+(function(){
+    var bp = document.createElement('script');
+    var curProtocol = window.location.protocol.split(':')[0];
+    if (curProtocol === 'https') {
+        bp.src = 'https://zz.bdstatic.com/linksubmit/push.js';        
+    }
+    else {
+        bp.src = 'http://push.zhanzhang.baidu.com/push.js';
+    }
+    var s = document.getElementsByTagName("script")[0];
+    s.parentNode.insertBefore(bp, s);
+})();
+</script>
+<script>
+var _hmt = _hmt || [];
+(function() {
+  var hm = document.createElement("script");
+  hm.src = "https://hm.baidu.com/hm.js?86d1062fba1def8e80bdd9cab624b3dd";
+  var s = document.getElementsByTagName("script")[0]; 
+  s.parentNode.insertBefore(hm, s);
+})();
+</script>
+</body>
+</html>
