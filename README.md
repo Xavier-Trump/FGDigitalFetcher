@@ -58,13 +58,21 @@ go run ./cmd/fetcher --url https://www.cnhnb.com/hangqing/lajiao/ --save
 
 ### 本地数据看板
 
-常驻服务内置数据看板，启动后浏览器打开 http://localhost:8080/ 即可用（不用运行也能看界面，见下图）：
+常驻服务内置数据看板，启动后浏览器打开 http://localhost:8080/ 即可用：
 
 ```bash
 go run ./cmd/fetcherd            # 或 go run ./cmd/fetcherd --config config.yaml
 ```
 
-![FGDigitalFetcher 数据看板](docs/dashboard.png)
+<p align="center">
+  <img src="docs/dashboard-cnhnb.png" alt="惠农网行情" width="640">
+</p>
+<p align="center"><em>惠农网行情模块（元/斤）</em></p>
+
+<p align="center">
+  <img src="docs/dashboard-roujiaosuo.png" alt="肉交所行情" width="640">
+</p>
+<p align="center"><em>肉交所挂牌模块（元/吨）</em></p>
 
 看板支持：按站点（惠农网 / 肉交所）分模块汇总结果、品种搜索选择（惠农网 63 品类 + 肉交所 8 大类）、省份筛选、一键触发抓取（完成后自动刷新）；不常驻轮询，数据用手动「刷新」按钮拉取。
 
