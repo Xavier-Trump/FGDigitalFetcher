@@ -1,3 +1,5 @@
+[![English](https://img.shields.io/badge/English-blue)](README.en.md)
+
 # FGDigitalFetcher — 农产品价格爬虫
 
 > **背景**：FGDigitalFetcher 是我实习期间开始做的一款农产品价格爬虫。当时我主要负责开发 service 层和 crawler 层；此后我独立补全了剩余的应用部分——自建 HTTP API、常驻调度器、SQLite 持久化、数据看板、SPA 抓取（BrowserFetcher）等，完成了完整的软件架构。

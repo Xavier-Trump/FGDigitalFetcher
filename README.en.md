@@ -1,3 +1,5 @@
+[![简体中文](https://img.shields.io/badge/%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-blue)](README.md)
+
 # FGDigitalFetcher — Agricultural Product Price Crawler
 
 > **Background**: FGDigitalFetcher is a price crawler for agricultural products that I originally started during my internship. At the time, I was primarily responsible for developing the service and crawler layers. Since then, I have independently built out the rest of the application — the self-hosted HTTP API, the resident scheduler, SQLite persistence, the data dashboard, and SPA scraping (BrowserFetcher) — completing the full software architecture.
