@@ -103,4 +103,8 @@ type CategoryURLBuilder interface {
 	// SearchCategories 按子串模糊匹配品种名，返回命中的规范名列表。
 	// 用于「中文搜索品种」：用户输入「椒」可命中 辣椒/朝天椒/彩椒 等。
 	SearchCategories(query string) []string
+
+	// AllCategories 返回该站点收录的全部品种名（排序后）。
+	// 与 SearchCategories 不同：即使空查询也返回完整列表，供前端品种选择器使用。
+	AllCategories() []string
 }

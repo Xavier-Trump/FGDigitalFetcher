@@ -187,3 +187,13 @@ func (e *CnhnbHangqingExtractor) SearchCategories(query string) []string {
 	sort.Strings(hits)
 	return hits
 }
+
+// AllCategories 返回惠农网收录的全部品种名（排序后）。
+func (e *CnhnbHangqingExtractor) AllCategories() []string {
+	names := make([]string, 0, len(cnhnbCategories))
+	for name := range cnhnbCategories {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
+}

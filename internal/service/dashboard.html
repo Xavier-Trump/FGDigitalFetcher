@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FGDigitalFetcher · 农产品行情汇总</title>
+  <style>
+    :root {
+      --bg: #f5f7f4;
+      --card: #ffffff;
+      --ink: #232b26;
+      --muted: #6d7a71;
+      --line: #dfe6e0;
+      --moss: #33563f;
+      --moss-deep: #21382a;
+      --moss-tint: #f0f5f1;
+      --field-bg: #eef2ee;
+      --field-line: #cbd8ce;
+      --up: #b8452f;
+      --up-bg: #fbf1ee;
+      --down: #3d7a4e;
+      --down-bg: #edf5ef;
+      --radius: 12px;
+      --shadow: 0 1px 3px rgba(24, 42, 32, .07);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font: 14px/1.55 -apple-system, "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+    }
+
+    /* ── 顶栏 ─────────────────────────────── */
+    header {
+      background: linear-gradient(140deg, var(--moss-deep), #2c4d38);
+      color: #fff;
+      padding: 20px 28px 22px;
+    }
+    header .wrap { max-width: 1120px; margin: 0 auto; display: flex; align-items: flex-end; gap: 24px; flex-wrap: wrap; }
+    header h1 {
+      margin: 0;
+      font-family: Georgia, "Songti SC", "Noto Serif SC", "SimSun", serif;
+      font-size: 24px;
+      font-weight: 600;
+      letter-spacing: .5px;
+    }
+    header .sub { font-size: 12px; opacity: .75; margin-top: 3px; }
+    .status-row { display: flex; gap: 10px; margin-left: auto; align-items: center; flex-wrap: wrap; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      background: rgba(255,255,255,.13);
+      border: 1px solid rgba(255,255,255,.22);
+      padding: 4px 12px; border-radius: 999px; font-size: 12px;
+    }
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: #8fe0a8; }
+    .dot.idle { background: #ffd166; }
+
+    /* ── 控制栏 ───────────────────────────── */
+    .toolbar {
+      max-width: 1120px; margin: 18px auto 0; padding: 0 28px;
+      background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+      box-shadow: var(--shadow);
+    }
+    .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); padding: 0 14px; overflow-x: auto; }
+    .tab {
+      appearance: none; border: none; background: none; cursor: pointer;
+      padding: 13px 16px 11px; font-size: 14px; color: var(--muted);
+      border-bottom: 2px solid transparent; margin-bottom: -1px;
+      white-space: nowrap; font-family: inherit;
+    }
+    .tab:hover { color: var(--ink); }
+    .tab.active { color: var(--moss); border-bottom-color: var(--moss); font-weight: 650; }
+    .controls { display: flex; gap: 12px; padding: 14px; align-items: center; flex-wrap: wrap; }
+    .controls label { font-size: 12px; color: var(--muted); }
+    .field {
+      display: inline-flex; align-items: center; gap: 8px;
+      border: 1px solid var(--field-line); background: var(--field-bg);
+      border-radius: 8px; padding: 5px 12px; font-size: 13px;
+    }
+    .field input, .field select {
+      border: none; background: transparent; font: inherit; color: var(--ink);
+      outline: none; min-width: 130px;
+    }
+    #crawl-btn {
+      appearance: none; border: none; cursor: pointer;
+      background: var(--moss); color: #fff;
+      padding: 8px 22px; border-radius: 8px; font-size: 14px; font-weight: 600;
+      font-family: inherit; margin-left: auto;
+    }
+    #crawl-btn:hover { background: #2b4a35; }
+    #crawl-btn:disabled { background: #9fb3a5; cursor: not-allowed; }
+    #crawl-btn.crawling { background: #b8912f; }
+    #refresh-btn {
+      appearance: none; border: 1px solid var(--field-line); cursor: pointer;
+      background: var(--field-bg); color: var(--ink);
+      padding: 7px 16px; border-radius: 8px; font-size: 13px; font-family: inherit;
+    }
+    #refresh-btn:hover { border-color: var(--moss); }
+    .hint { font-size: 12px; color: var(--muted); }
+
+    /* ── 站点模块 ─────────────────────────── */
+    main { max-width: 1120px; margin: 18px auto 56px; padding: 0 28px; }
+    .module {
+      background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+      box-shadow: var(--shadow); margin-bottom: 20px; overflow: hidden;
+    }
+    .module-head {
+      display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+      padding: 16px 20px 12px; border-bottom: 1px solid var(--line);
+    }
+    .module-title {
+      font-family: Georgia, "Songti SC", "Noto Serif SC", "SimSun", serif;
+      font-size: 19px; font-weight: 600;
+    }
+    .module-meta { font-size: 12px; color: var(--muted); }
+    .unit-pill {
+      border: 1px solid var(--moss); color: var(--moss); background: var(--moss-tint);
+      border-radius: 999px; padding: 2px 10px; font-size: 12px; font-weight: 600;
+    }
+    .chips { display: flex; gap: 8px; flex-wrap: wrap; padding: 12px 20px 4px; }
+    .chip {
+      border: 1px solid var(--field-line); background: var(--field-bg); color: var(--ink);
+      border-radius: 999px; padding: 3px 13px; font-size: 12.5px; cursor: pointer;
+    }
+    .chip:hover { border-color: var(--moss); }
+    .chip.active { background: var(--moss); border-color: var(--moss); color: #fff; }
+    .table-wrap { padding: 10px 20px 18px; overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #eef2ee; }
+    th { color: var(--muted); font-weight: 600; font-size: 12px; white-space: nowrap; }
+    tbody tr:hover { background: #f7faf8; }
+    tbody tr:last-child td { border-bottom: none; }
+    td.num { text-align: right; }
+
+    /* 价签：带背板边框的数值块（像农产品市场的价签） */
+    .price-tag {
+      display: inline-block; min-width: 58px; text-align: right;
+      background: var(--field-bg); border: 1px solid var(--field-line);
+      border-radius: 6px; padding: 1px 8px;
+      font-variant-numeric: tabular-nums; font-weight: 650;
+    }
+    .price-tag.main {
+      font-size: 15px; min-width: 64px; padding: 2px 10px;
+      border-width: 1.5px; border-color: var(--moss); background: var(--moss-tint); color: var(--moss-deep);
+    }
+    .chg {
+      display: inline-block; min-width: 58px; text-align: center;
+      border: 1px solid; border-radius: 999px; padding: 1px 8px;
+      font-size: 12px; font-weight: 650; font-variant-numeric: tabular-nums;
+    }
+    .chg.up   { color: var(--up);   border-color: #d9a094; background: var(--up-bg); }
+    .chg.down { color: var(--down); border-color: #a9c9b1; background: var(--down-bg); }
+    .chg.flat { color: var(--muted); border-color: var(--field-line); background: transparent; }
+
+    .empty-state { text-align: center; color: var(--muted); padding: 56px 0; }
+    .empty-state .icon { font-size: 38px; margin-bottom: 10px; }
+    .toast {
+      position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%);
+      background: var(--moss-deep); color: #fff; padding: 9px 20px; border-radius: 8px;
+      font-size: 13px; box-shadow: 0 4px 14px rgba(0,0,0,.22); opacity: 0; pointer-events: none;
+      transition: opacity .25s;
+    }
+    .toast.show { opacity: 1; }
+
+    @media (max-width: 640px) {
+      header .wrap { flex-direction: column; align-items: flex-start; }
+      .status-row { margin-left: 0; }
+      #crawl-btn { margin-left: 0; width: 100%; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap">
+      <div>
+        <h1>FGDigitalFetcher</h1>
+        <div class="sub">农产品行情汇总 · 惠农网 / 肉交所</div>
+      </div>
+      <div class="status-row">
+        <span class="pill"><span class="dot" id="dot"></span><span id="srv-state">连接中…</span></span>
+        <span class="pill">运行中任务 <b id="srv-active">—</b></span>
+        <span class="pill">上次刷新 <span id="srv-poll">—</span></span>
+      </div>
+    </div>
+  </header>
+
+  <div class="toolbar">
+    <nav class="tabs" id="tabs"></nav>
+    <div class="controls">
+      <span class="field">
+        <label for="cat">品种</label>
+        <input id="cat" list="cat-list" placeholder="搜索或选择品种…" autocomplete="off">
+        <datalist id="cat-list"></datalist>
+      </span>
+      <span class="field">
+        <label for="province">省份</label>
+        <select id="province"><option value="">全国</option></select>
+      </span>
+      <span class="hint" id="grab-hint">先选一个站点</span>
+      <button id="refresh-btn">刷新</button>
+      <button id="crawl-btn" disabled>开始抓取</button>
+    </div>
+  </div>
+
+  <main id="modules"></main>
+
+  <div class="empty-state" id="empty" hidden>
+    <div class="icon">🌾</div>
+    还没有抓取结果<br><span style="font-size:12px">选好站点和品种，点「开始抓取」</span>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const $ = (s) => document.querySelector(s);
+    const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    const fmt = (n) => (n == null || isNaN(n)) ? '—' : Number(n).toFixed(2);
+
+    const SITE_NAMES = { cnhnb: '惠农网', roujiaosuo: '肉交所' };
+    const SITE_UNITS = { cnhnb: '元/斤', roujiaosuo: '元/吨' };
+
+    let sites = [];          // [{site, categories, provinces}]
+    let results = [];        // 抓取结果
+    let currentSite = '';    // 当前 tab（'' = 全部）
+    let currentCat = '';     // 当前选中品种
+    let polling = null;      // 抓取后轮询定时器
+
+    function toast(msg) {
+      const t = $('#toast');
+      t.textContent = msg;
+      t.classList.add('show');
+      clearTimeout(t._h);
+      t._h = setTimeout(() => t.classList.remove('show'), 2600);
+    }
+
+    /* ── 状态 ── */
+    async function loadStatus() {
+      try {
+        const r = await fetch('/api/status');
+        const s = await r.json();
+        $('#dot').className = 'dot' + (s.active_tasks > 0 ? '' : ' idle');
+        $('#srv-state').textContent = s.active_tasks > 0 ? '抓取中' : '空闲';
+        $('#srv-active').textContent = s.active_tasks;
+        $('#srv-poll').textContent = s.last_poll_at ? new Date(s.last_poll_at).toLocaleTimeString() : '—';
+      } catch { $('#srv-state').textContent = '连接失败'; }
+    }
+
+    /* ── 站点 / 品种 / 省份 ── */
+    async function loadSites() {
+      try {
+        const r = await fetch('/api/sites');
+        const d = await r.json();
+        sites = d.sites || [];
+        renderTabs();
+        updatePicker();
+      } catch { sites = []; renderTabs(); }
+    }
+
+    function renderTabs() {
+      const tabs = $('#tabs');
+      tabs.innerHTML = '';
+      const mk = (label, site) => {
+        const b = document.createElement('button');
+        b.className = 'tab' + (currentSite === site ? ' active' : '');
+        b.textContent = label;
+        b.onclick = () => { currentSite = site; currentCat = ''; renderTabs(); updatePicker(); renderModules(); };
+        tabs.appendChild(b);
+      };
+      mk('全部', '');
+      for (const s of sites) mk(SITE_NAMES[s.site] || s.site, s.site);
+      if (!sites.length) mk('全部', '');
+    }
+
+    function updatePicker() {
+      // 品种 datalist
+      const dl = $('#cat-list');
+      dl.innerHTML = '';
+      const src = currentSite ? sites.find(s => s.site === currentSite) : null;
+      if (src) for (const c of src.categories) {
+        const o = document.createElement('option');
+        o.value = c;
+        dl.appendChild(o);
+      }
+      $('#cat').value = currentCat;
+      $('#cat').disabled = !src;
+
+      // 省份下拉
+      const sel = $('#province');
+      sel.innerHTML = '<option value="">全国</option><option value="__all__">遍历全部省份（慢）</option>';
+      if (src) for (const p of src.provinces) {
+        const o = document.createElement('option');
+        o.value = p; o.textContent = p;
+        sel.appendChild(o);
+      }
+
+      // 抓取按钮
+      const btn = $('#crawl-btn');
+      btn.disabled = !src || polling != null;
+      $('#grab-hint').textContent = src ? '' : '先选一个站点';
+    }
+
+    $('#cat').addEventListener('input', () => {
+      currentCat = $('#cat').value;
+      renderModules();
+    });
+
+    /* ── 抓取 ── */
+    async function doCrawl() {
+      if (!currentSite || polling) return;
+      const province = $('#province').value;
+      const body = {
+        site: currentSite,
+        category: currentCat || '',
+      };
+      if (province === '__all__') body.all_provinces = true;
+      else if (province) body.province = province;
+
+      const btn = $('#crawl-btn');
+      btn.classList.add('crawling');
+      btn.textContent = '抓取中…';
+      btn.disabled = true;
+
+      try {
+        const r = await fetch('/api/crawl', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+        const d = await r.json();
+        if (!r.ok) { toast('提交失败：' + (d.error || r.status)); return; }
+        toast(`已提交 ${d.count} 个任务，开始抓取…`);
+        waitTasks(d.task_ids || []);
+      } catch (e) { toast('提交失败：' + e.message); }
+      finally {
+        btn.classList.remove('crawling');
+        btn.textContent = '开始抓取';
+      }
+    }
+
+    function waitTasks(ids) {
+      clearInterval(polling);
+      polling = setInterval(async () => {
+        let finished = 0;
+        for (const id of ids) {
+          try {
+            const r = await fetch('/api/tasks/' + id);
+            const t = await r.json();
+            if (t.status === 'done' || t.status === 'failed') finished++;
+            if (t.status === 'failed') toast(`任务 #${id} 失败：${t.error_msg || '未知原因'}`);
+          } catch { finished++; }
+        }
+        if (finished >= ids.length) {
+          clearInterval(polling);
+          polling = null;
+          updatePicker();
+          toast('抓取完成');
+          await loadResults();
+        }
+      }, 2500);
+    }
+    $('#crawl-btn').onclick = doCrawl;
+
+    /* ── 结果渲染 ── */
+    async function loadResults() {
+      try {
+        const r = await fetch('/api/results');
+        const d = await r.json();
+        results = d.results || [];
+        renderModules();
+      } catch { results = []; renderModules(); }
+    }
+
+    function hostOf(url) {
+      try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return url; }
+    }
+    function siteOf(url) {
+      const h = hostOf(url);
+      for (const s of sites) if (h.includes(s.site)) return s.site;
+      return h;
+    }
+
+    function renderModules() {
+      const wrap = $('#modules');
+      wrap.innerHTML = '';
+
+      const bySite = {};
+      for (const res of results) {
+        const st = siteOf(res.URL);
+        (bySite[st] = bySite[st] || []).push(res);
+      }
+      const keys = Object.keys(bySite);
+      const visible = keys.filter(k => !currentSite || k === currentSite);
+
+      $('#empty').hidden = visible.length > 0;
+      for (const st of visible) {
+        wrap.appendChild(renderModule(st, bySite[st]));
+      }
+    }
+
+    function renderModule(site, list) {
+      const el = document.createElement('section');
+      el.className = 'module';
+      const name = SITE_NAMES[site] || site;
+      const unit = SITE_UNITS[site] || '';
+      let latest = '';
+      for (const r of list) {
+        const d = (r.Fields || {}).date?.Value || '';
+        if (d > latest) latest = d;
+      }
+
+      const cats = new Set();
+      for (const r of list) {
+        const f = r.Fields || {};
+        if (f.category?.Value) cats.add(String(f.category.Value));
+        for (const it of (f.price_list?.Value || [])) if (it.cate_name) cats.add(String(it.cate_name));
+      }
+      const activeCat = currentCat && cats.has(currentCat) ? currentCat : '';
+
+      const chips = [...cats].map(c => {
+        const on = activeCat === c || (currentCat && c === currentCat);
+        return `<button class="chip${on ? ' active' : ''}" data-cat="${esc(c)}">${esc(c)}</button>`;
+      }).join('');
+
+      const rows = site === 'cnhnb' ? cnhnbRows(list, activeCat) : mallRows(list);
+
+      el.innerHTML = `
+        <div class="module-head">
+          <span class="module-title">${esc(name)}</span>
+          ${unit ? `<span class="unit-pill">${unit}</span>` : ''}
+          <span class="module-meta">${list.length} 条结果${latest ? ' · 最新 ' + esc(latest) : ''}</span>
+        </div>
+        ${cats.size > 1 ? `<div class="chips"><button class="chip${!activeCat ? ' active' : ''}" data-cat="">全部</button>${chips}</div>` : ''}
+        <div class="table-wrap">${rows}</div>`;
+      el.querySelectorAll('.chip').forEach(b => {
+        b.onclick = () => {
+          currentCat = b.dataset.cat;
+          $('#cat').value = currentCat;
+          renderModules();
+        };
+      });
+      return el;
+    }
+
+    function cnhnbRows(list, activeCat) {
+      let rows = '';
+      for (const r of list) {
+        const f = r.Fields || {};
+        const items = (f.price_list?.Value || []).filter(it => !activeCat || String(it.cate_name) === activeCat);
+        const avg = f.avg_price?.Value;
+        rows += `
+          <tr class="group-head"><td colspan="6" style="color:var(--muted);font-size:12px">
+            ${esc(f.category?.Value || '')} · ${esc(r.URL)} · 均价
+            ${avg != null ? `<span class="price-tag main">${fmt(avg)}</span>` : '—'}
+            · 抓取于 ${esc(f.date?.Value || '—')}
+          </td></tr>`;
+        if (!items.length) {
+          rows += `<tr><td colspan="6" style="color:var(--muted)">没有「${esc(activeCat || '该品种')}」的明细</td></tr>`;
+          continue;
+        }
+        rows += `<tr>
+          <th style="border-top:1px solid var(--line)">产地</th><th>品类</th>
+          <th class="num">均价</th><th class="num">最低</th><th class="num">最高</th><th>涨跌</th></tr>`;
+        const sorted = [...items].sort((a, b) => (b.avg_price || 0) - (a.avg_price || 0));
+        for (const it of sorted) {
+          const inc = Number(it.increase ?? 0);
+          const cls = inc > 0 ? 'up' : inc < 0 ? 'down' : 'flat';
+          const arrow = inc > 0 ? '▲' : inc < 0 ? '▼' : '—';
+          rows += `<tr>
+            <td>${esc(it.address_detail)}</td>
+            <td>${esc(it.cate_name)}</td>
+            <td class="num"><span class="price-tag">${fmt(it.avg_price)}</span></td>
+            <td class="num">${fmt(it.min_price)}</td>
+            <td class="num">${fmt(it.max_price)}</td>
+            <td><span class="chg ${cls}">${arrow} ${fmt(Math.abs(inc))}</span></td>
+          </tr>`;
+        }
+      }
+      return `<table>${rows}</table>`;
+    }
+
+    function mallRows(list) {
+      let rows = '';
+      for (const r of list) {
+        const f = r.Fields || {};
+        const items = f.item_list?.Value || [];
+        rows += `<tr class="group-head"><td colspan="5" style="color:var(--muted);font-size:12px">
+          共 ${esc(f.total?.Value ?? items.length)} 件商品 · ${esc(r.URL)} · 抓取于 ${esc(f.date?.Value || '—')}
+        </td></tr>`;
+        if (!items.length) {
+          rows += `<tr><td colspan="5" style="color:var(--muted)">无商品明细</td></tr>`;
+          continue;
+        }
+        rows += `<tr>
+          <th style="border-top:1px solid var(--line)">商品</th><th>产地</th>
+          <th class="num">价格</th><th>数量</th><th>仓库</th></tr>`;
+        for (const it of items) {
+          rows += `<tr>
+            <td>${esc(it.name)}</td>
+            <td>${esc(it.origin)}</td>
+            <td class="num"><span class="price-tag">${fmt(it.price)}</span></td>
+            <td>${esc(it.quantity)}</td>
+            <td>${esc(it.warehouse)}</td>
+          </tr>`;
+        }
+      }
+      return `<table>${rows}</table>`;
+    }
+
+    $('#refresh-btn').onclick = () => { loadStatus(); loadResults(); };
+
+    loadSites();
+    loadStatus();
+    loadResults();
+    // 不常驻轮询：仅隔天自动刷新一次兜底（页面长期开着时），平时用「刷新」按钮手动查
+    setInterval(() => { loadStatus(); loadResults(); }, 24 * 3600 * 1000);
+  </script>
+</body>
+</html>

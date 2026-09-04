@@ -19,8 +19,9 @@ import (
 	"github.com/Xavier-Trump/FGDigitalFetcher/internal/store"
 	"github.com/Xavier-Trump/FGDigitalFetcher/internal/task"
 
-	// 触发站点 Extractor 自注册，供 /api/crawl 的 Expand 使用
+	// 触发站点 Extractor 自注册，供 /api/crawl 的 Expand 与 /api/sites 使用
 	_ "github.com/Xavier-Trump/FGDigitalFetcher/internal/crawler/extractor/sites/cnhnb"
+	_ "github.com/Xavier-Trump/FGDigitalFetcher/internal/crawler/extractor/sites/roujiaosuo"
 )
 
 // newTestAPI 组装一个 API（真实 Scheduler：真实 orchestrator + 真实 limiter），但不调用 Run。
@@ -400,5 +401,43 @@ func TestAPIStatus(t *testing.T) {
 	}
 	if _, ok := body["active_tasks"]; !ok {
 		t.Fatalf("expected active_tasks field, got %v", body)
+	}
+}
+
+// TestAPISites 验证站点列表端点返回所有注册站点的品种体系。
+func TestAPISites(t *testing.T) {
+	api, _ := newTestAPI(t)
+	rr := doReq(t, api.Routes(), http.MethodGet, "/api/sites", "")
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%s", rr.Code, rr.Body.String())
+	}
+	assertJSONContentType(t, rr)
+
+	var body struct {
+		Count int `json:"count"`
+		Sites []struct {
+			Site       string   `json:"site"`
+			Categories []string `json:"categories"`
+		} `json:"sites"`
+	}
+	if err := json.NewDecoder(rr.Body).Decode(&body); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if body.Count != len(body.Sites) {
+		t.Errorf("count = %d, len(sites) = %d", body.Count, len(body.Sites))
+	}
+	if body.Count < 2 {
+		t.Fatalf("expected at least 2 sites, got %d", body.Count)
+	}
+
+	found := map[string][]string{}
+	for _, s := range body.Sites {
+		found[s.Site] = s.Categories
+	}
+	if cats := found["cnhnb"]; len(cats) == 0 {
+		t.Error("cnhnb 应暴露非空品种列表")
+	}
+	if cats := found["roujiaosuo"]; len(cats) == 0 {
+		t.Error("roujiaosuo 应暴露非空品种列表")
 	}
 }

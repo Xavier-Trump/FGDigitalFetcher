@@ -1,14 +1,19 @@
 package service
 
 import (
+	_ "embed"
 	"encoding/json"
 	"net/http"
 	"strconv"
 
+	"github.com/Xavier-Trump/FGDigitalFetcher/internal/crawler/extractor"
 	"github.com/Xavier-Trump/FGDigitalFetcher/internal/model"
 	"github.com/Xavier-Trump/FGDigitalFetcher/internal/store"
 	"github.com/Xavier-Trump/FGDigitalFetcher/internal/task"
 )
+
+//go:embed dashboard.html
+var dashboardHTML []byte
 
 // API 是爬虫服务对外暴露的 HTTP 接口（原「API 层」的自建实现）。
 type API struct {
@@ -30,7 +35,40 @@ func (a *API) Routes() http.Handler {
 	mux.HandleFunc("GET /api/tasks/{id}", a.handleGetTask)
 	mux.HandleFunc("GET /api/results", a.handleListResults)
 	mux.HandleFunc("GET /api/status", a.handleStatus)
+	mux.HandleFunc("GET /api/sites", a.handleListSites)
+	mux.HandleFunc("GET /{$}", a.handleDashboard)
 	return mux
+}
+
+// handleDashboard 返回数据看板页面（根路径）。
+func (a *API) handleDashboard(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Write(dashboardHTML)
+}
+
+// handleListSites 返回所有站点的品种与省份列表，供前端站点 tabs 与选择器使用。
+func (a *API) handleListSites(w http.ResponseWriter, r *http.Request) {
+	type siteInfo struct {
+		Site       string   `json:"site"`
+		Categories []string `json:"categories"`
+		Provinces  []string `json:"provinces"`
+	}
+	var out []siteInfo
+	for _, ext := range extractor.All() {
+		name, ok := ext.(extractor.SiteNamer)
+		if !ok {
+			continue
+		}
+		info := siteInfo{Site: name.Name()}
+		if cb, ok := ext.(extractor.CategoryURLBuilder); ok {
+			info.Categories = cb.AllCategories()
+		}
+		if pb, ok := ext.(extractor.ProvinceURLBuilder); ok {
+			info.Provinces = pb.Provinces()
+		}
+		out = append(out, info)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"count": len(out), "sites": out})
 }
 
 // handleCrawl 提交语义化抓取请求，展开成多个任务入队。

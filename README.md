@@ -56,6 +56,18 @@ go run ./cmd/fetcher --search 椒
 go run ./cmd/fetcher --url https://www.cnhnb.com/hangqing/lajiao/ --save
 ```
 
+### 本地数据看板
+
+常驻服务内置数据看板，启动后浏览器打开 http://localhost:8080/ 即可用（不用运行也能看界面，见下图）：
+
+```bash
+go run ./cmd/fetcherd            # 或 go run ./cmd/fetcherd --config config.yaml
+```
+
+![FGDigitalFetcher 数据看板](docs/dashboard.png)
+
+看板支持：按站点（惠农网 / 肉交所）分模块汇总结果、品种搜索选择（惠农网 63 品类 + 肉交所 8 大类）、省份筛选、一键触发抓取（完成后自动刷新）；不常驻轮询，数据用手动「刷新」按钮拉取。
+
 ## 架构概览
 
 ```mermaid
@@ -119,7 +131,7 @@ fetcher/
 │   ├── model/                    # 数据模型：Page、ScrapeResult、Task、FieldError 等
 │   ├── store/                    # 持久化层：SQLite 实现 + 接口抽象（结果 + 任务）
 │   ├── task/                     # 语义请求 → URL 列表展开（CLI 与 API 共用）
-│   └── service/                  # Service 层：Scheduler + HTTP API
+│   └── service/                  # Service 层：Scheduler + HTTP API + 数据看板（dashboard.html）
 ├── config/
 │   └── config.go                 # 配置结构 + Default + Load（YAML）
 ├── config.yaml                   # 配置文件示例

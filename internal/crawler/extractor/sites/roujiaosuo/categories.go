@@ -109,3 +109,13 @@ func (e *RoujiaosuoMallExtractor) SearchCategories(query string) []string {
 	sort.Strings(hits)
 	return hits
 }
+
+// AllCategories 返回肉交所收录的全部分类名（排序后）。
+func (e *RoujiaosuoMallExtractor) AllCategories() []string {
+	names := make([]string, 0, len(roujiaosuoCategoryIDs))
+	for name := range roujiaosuoCategoryIDs {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
+}
