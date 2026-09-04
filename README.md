@@ -1,5 +1,7 @@
 # FGDigitalFetcher — 农产品价格爬虫
 
+> **背景**：FGDigitalFetcher 是我实习期间开始做的一款农产品价格爬虫。当时我主要负责开发 service 层和 crawler 层；此后我独立补全了剩余的应用部分——自建 HTTP API、常驻调度器、SQLite 持久化、数据看板、SPA 抓取（BrowserFetcher）等，完成了完整的软件架构。
+
 FGDigitalFetcher 是一个用 Go 编写的农产品价格抓取服务。它从惠农网、肉交所等站点抓取当日行情，支持按省份遍历全国、按中文品种名或关键词检索，内置 Nuxt2 解包器与反爬限速，数据经清洗校验后持久化到 SQLite。
 
 ## 功能特性
