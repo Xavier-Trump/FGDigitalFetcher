@@ -4,7 +4,7 @@
 
 > **Background**: FGDigitalFetcher began as an agricultural price crawler during my internship, where I mainly worked on the service and crawler layers. I later independently built out the self-hosted HTTP API, resident scheduler, SQLite persistence, local dashboard, and SPA scraping framework (`BrowserFetcher`) into a complete end-to-end system.
 
-FGDigitalFetcher is a Go price-scraping service for agricultural markets such as Huinong (`cnhnb.com`) and Roujiaosuo (`roujiaosuo.com`). It supports nationwide province traversal, Chinese category and keyword queries, a pure-Go Nuxt2 unpacker, jittered rate limiting, and SQLite persistence.
+FGDigitalFetcher is a Go price-scraping service for agricultural markets such as Huinong (`cnhnb.com`) and Roujiaosuo (`roujiaosuo.com`). It supports nationwide province traversal, Chinese category and keyword queries, a pure-Go Nuxt2 unpacker, jittered rate limiting, scheduled collection, history snapshots, and SQLite persistence.
 
 ## Features
 
@@ -15,8 +15,12 @@ FGDigitalFetcher is a Go price-scraping service for agricultural markets such as
 - **Nuxt2 unpacker**: restores Huinong's embedded JS market payload to JSON in pure Go without a browser or Node.js
 - **Request pacing**: per-site rate limiting with random jitter (`[-21%, +100%)`) to reduce blocking risk
 - **Cleaning pipeline**: composable whitespace trimming, content checks, field validation, type conversion, and normalization
-- **SQLite storage**: WAL mode, soft deletes, and result reuse keyed by URL, TTL, and requested fields, with zero CGO dependencies
-- **Pull-based scheduling**: self-hosted HTTP API paired with a resident `Scheduler` for queueing, claiming, scraping, and persistence
+- **SQLite storage**: WAL mode, soft deletes, one current record per URL plus append-only history snapshots, with zero CGO dependencies
+- **Resident scheduling**: self-hosted HTTP API paired with a `Scheduler` for queueing, claiming, scraping, and persistence
+- **Timed schedules**: fixed-interval or daily local-time collection with pause, resume, and delete controls
+- **History snapshots**: one current result per URL plus an append-only record for every successful sample
+- **Multi-format export**: site, URL, and time-window filters for `json`, `jsonl`, and `csv`
+- **Retries and runtime metrics**: exponential backoff for HTTP fetch errors, same-ID requeue for failed tasks, and process-local status counters
 
 ## Tech Stack
 
@@ -81,6 +85,15 @@ Select a site and enter a product for nationwide queries. For the default produc
 
 Explicit CLI flags take precedence over [YAML settings](config.yaml), followed by built-in defaults. Both current sites use HTTP fetching. Browser-based fetching requires Edge or Chrome on the host.
 
+HTTP retry behavior is configured under `server` in YAML:
+
+| Setting | Default | Description |
+|---------|---------|-------------|
+| `server.max_retries` | `2` | Maximum retries after the initial failed request; `0` disables retries |
+| `server.retry_base_delay` | `2s` | Initial exponential-backoff delay; retrying stops when the computed wait exceeds `30s` |
+
+Transient network errors and HTTP `408`, `429`, `500`, `502`, `503`, and `504` responses trigger retries. The wait uses the longer of exponential backoff and `Retry-After`.
+
 ```bash
 go run ./cmd/fetcherd --config config.yaml --port 8081 --db local.db
 ```
@@ -93,9 +106,61 @@ curl -H 'Content-Type: application/json' \
   http://localhost:8081/api/crawl
 
 curl 'http://localhost:8081/api/results?offset=0&limit=20'
+
+curl 'http://localhost:8081/api/history?from=2026-01-01T00:00:00Z&until=2026-02-01T00:00:00Z&offset=0&limit=100'
+
+curl http://localhost:8081/api/status
+
+curl -X POST http://localhost:8081/api/tasks/42/retry
 ```
 
-The store keeps one current result per URL. Within the TTL, the scheduler reuses a successful result that covers every requested field. See the [architecture](docs/architecture.en.md) and [development plan](docs/dev-plan.en.md) for details.
+`POST /api/tasks/{id}/retry` accepts only `failed` tasks, requeues the original task ID, and returns `202` with `{"task_id":42}`. A missing task returns `404`; any other status returns `409`. `GET /api/status` includes process-lifetime `totals`: `fetched` (completed by a real fetch), `cached` (TTL cache hits), and `failed` (failed tasks). These counters are not persisted and reset when the process restarts.
+
+Timed schedules take a flat crawl request plus exactly one trigger: `every` in Go duration format (at least `1s`) or `daily_at` as `HH:MM` on the server's local clock. Due schedules expand into ordinary tasks; multiple missed slots coalesce, overlapping runs are skipped while a task is unfinished, and resuming skips slots missed during the pause. Pausing or deleting a schedule only affects future dispatches.
+
+```bash
+curl -H 'Content-Type: application/json' \
+  -d '{"site":"cnhnb","category":"辣椒","province":"广西","daily_at":"08:00"}' \
+  http://localhost:8081/api/schedules
+
+curl http://localhost:8081/api/schedules
+
+curl -X PATCH -H 'Content-Type: application/json' \
+  -d '{"paused":true}' \
+  http://localhost:8081/api/schedules/1
+```
+
+### Data Export
+
+By default, export reads the current result for each URL from `fetcher.db` and writes a JSON array to stdout. `--format` accepts `json`, `jsonl`, or `csv`; `--site` accepts `cnhnb`, `roujiaosuo`, or `all`; `--url` applies an exact URL filter; and `--output` writes to a file. `--history` exports successful scrape history instead. `--from` and `--until` use RFC3339 and form the half-open interval `[from, until)`; both require `--history`.
+
+```bash
+# Export current results as CSV
+go run ./cmd/fetcher export --db local.db --format csv --output current.csv
+
+# Export history snapshots for one site and time window
+go run ./cmd/fetcher export --db local.db --format jsonl --history \
+  --site cnhnb --from 2026-01-01T00:00:00Z --until 2026-02-01T00:00:00Z \
+  --output cnhnb-history.jsonl
+```
+
+### Capabilities and API Endpoints
+
+| Capability | Method | Path | Description |
+|------------|--------|------|-------------|
+| Semantic crawl | POST | `/api/crawl` | Expand a request and enqueue tasks |
+| Single-URL crawl | POST | `/api/tasks` | Submit one URL task |
+| Task lookup | GET | `/api/tasks`, `/api/tasks/{id}` | List tasks with `status` and `limit`, or fetch one task |
+| Failed-task retry | POST | `/api/tasks/{id}/retry` | Requeue a `failed` task with its original ID; returns `202` |
+| Current results | GET | `/api/results` | Exact `?url=` lookup or pagination with `offset` and `limit` |
+| History snapshots | GET | `/api/history` | Optional `url`, `from`, `until`, and pagination; successful samples only |
+| Schedule management | GET, POST | `/api/schedules` | List or create timed schedules |
+| Schedule updates | PATCH, DELETE | `/api/schedules/{id}` | Pause/resume or delete a schedule |
+| Site catalog | GET | `/api/sites` | Return sites, categories, and provinces |
+| Service status | GET | `/api/status` | Return active task count, last poll time and error, plus process-lifetime `totals` |
+| Dashboard | GET | `/` | Serve the embedded page |
+
+The store keeps one current result per URL. Within the TTL, an ad hoc task reuses a successful result only when it covers every requested field, and a cache hit appends no history. Periodic samples bypass the TTL, so every actual execution performs a real scrape. Every successful sample updates the current result and appends a history snapshot. See the [architecture](docs/architecture.en.md) and [development plan](docs/dev-plan.en.md) for details.
 
 ## Integrated Sites
 
