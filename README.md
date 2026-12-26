@@ -4,30 +4,33 @@
 
 > **背景**：FGDigitalFetcher 始于我实习期间参与的农产品价格抓取项目，当时主要负责 service 层与 crawler 层开发；此后我独立补全了自建 HTTP API、常驻调度器、SQLite 持久化、本地数据看板及 SPA 抓取框架（`BrowserFetcher`），形成完整的端到端架构。
 
-FGDigitalFetcher 是基于 Go 的农产品行情采集服务，支持从惠农网（`cnhnb.com`）与肉交所（`roujiaosuo.com`）抓取行情数据，提供全国省份遍历、中文品种/关键词检索、内置 Nuxt2 解包器、随机抖动限流、定时计划、历史快照及 SQLite 持久化。
+FGDigitalFetcher 是基于 Go 的公开数据采集服务，支持惠农网（`cnhnb.com`）、肉交所（`roujiaosuo.com`）及动态练习页 `quotes.toscrape.com/scroll`。默认以单机模式运行，也可由调度中心协调多个纯抓取 worker。它提供全国省份遍历、中文品种/关键词检索、HTTP/浏览器抓取、内置 Nuxt2 解包器、随机抖动限流、定时计划、历史快照、页面归档回放及 SQLite 持久化。
 
 ## 特性
 
-- **多站点接入**：已支持惠农网与肉交所，Extractor 通过全局注册表接入
+- **多站点接入**：惠农网、肉交所与动态练习页均通过 Extractor 全局注册表接入
 - **全国省份遍历**：各站维护独立「省份 → 站点 ID」映射，经 `internal/geo` 统一归一化简称与官方全称
 - **中文检索**：惠农网支持 63 个顶级品类与辣椒 29 个子品种；肉交所支持 8 大肉类、约 100 个子分类及未命中时的 `kw` 关键词回退
 - **语义化字段**：调用方仅传字段名（如 `price_list`、`avg_price`），选择器收敛在各站 Extractor 内部
 - **Nuxt2 解包器**：纯 Go 解析并还原惠农网内嵌 JS 行情结构，无需浏览器或 Node.js
+- **HTTP 与浏览器抓取**：行情页使用 `net/http`，动态页面通过本机 Edge/Chrome 渲染
+- **肉交所遍历与断点**：显式设置列表页数、详情页数上限。服务任务持久化遍历游标，CLI 单次调用不落断点
 - **请求节流**：支持站点级限流与随机抖动（`[-21%, +100%)`），降低高频抓取风险
 - **清洗管线**：按顺序组合去空白、内容校验、字段校验、类型转换与归一化
 - **SQLite 存储**：WAL 模式、软删除、每 URL 一条当前记录并追加成功历史快照，无 CGO 依赖
-- **常驻调度**：内置 HTTP API 与 `Scheduler`，自动完成入队、认领、抓取与回写
+- **单机或分布式调度**：单机模式内置抓取与调度。分布式模式由调度中心持久化任务与结果，worker 只负责页面抓取和渲染
 - **定时计划**：按固定间隔或服务器本地每日时刻周期采集，支持暂停、恢复与删除
 - **历史快照**：每个 URL 保留当前结果，每次成功采样另追加历史记录
 - **多格式导出**：按站点、URL 与时间范围导出 `json`、`jsonl` 或 `csv`
-- **重试与观测**：HTTP 抓取支持指数退避重试，失败任务可按原 ID 重新入队，并暴露进程级运行计数
+- **归档与回放**：可选保存 gzip JSON 页面归档并按保留期清理。`fetcher replay` 可离线重跑单页提取
+- **重试与观测**：HTTP 抓取支持指数退避重试，失败任务可按原 ID 重新入队。状态接口提供进程级计数、站点采集健康和集群状态
 
 ## 技术栈
 
 | 组件 | 选型 | 说明 |
 |------|------|------|
 | 语言 | Go 1.26.5 | 标准库、`goquery`、纯 Go SQLite |
-| 抓取 | `net/http` | 服务端渲染页面直取 |
+| 抓取 | `net/http`、`chromedp` | 服务端渲染页面直取，动态页面经 Edge/Chrome 渲染 |
 | HTML 解析 | `goquery` | CSS 选择器解析（如肉交所） |
 | 数据结构 | `encoding/json` | `__NUXT__` 解包输出与结果序列化 |
 | 存储 | `modernc.org/sqlite` | 无 CGO 驱动，便于跨平台编译 |
@@ -59,6 +62,24 @@ go run ./cmd/fetcher --search 椒
 go run ./cmd/fetcher --url https://www.cnhnb.com/hangqing/lajiao/ --save
 ```
 
+肉交所列表遍历必须显式开启，仅接受肉交所主机上的 `/mall/search.php`，且请求字段需包含 `item_list`。`--max-pages` 与 `--max-details` 的范围均为 `0`–`100`，按每个起始 URL 分别计数。零值保留普通单页行为，仅当 `--max-pages` 大于 `1` 或 `--max-details` 大于 `0` 时启用遍历。列表中的详情链接去重后，按上限抓取并合并到条目的 `detail` 字段。
+
+```bash
+# 肉交所最多抓 3 页列表，并为最多 10 个商品补抓详情
+go run ./cmd/fetcher --url 'https://www.roujiaosuo.com/mall/search.php?catid=0&chandi=0&cangku=3&minprice=0&maxprice=0' \
+  --max-pages 3 --max-details 10 --save
+
+# 动态练习页需本机安装 Edge 或 Chrome，quotes 每项含 text、author、tags，count 为数量
+go run ./cmd/fetcher --url https://quotes.toscrape.com/scroll
+```
+
+动态练习页只提取首批渲染内容。该站点仅接受 `https://quotes.toscrape.com/scroll`（可带尾斜杠），不接受查询参数、端口或用户信息，可通过上述 CLI 或服务端 `POST /api/tasks` 提交，不参与按省份/品种的语义站点展开。其默认字段为 `quotes` 与 `count`。`fetcher --archive-dir DIR` 在提取前保存每个已抓取页面。随后可用 `fetcher replay --file <归档文件> [--fields a,b]` 离线重放单页，向 stdout 输出 JSON，保留原抓取时间且不访问网络或数据库。回放不会重新执行多页遍历，缺失请求字段时会报错。
+
+```bash
+go run ./cmd/fetcher --url https://quotes.toscrape.com/scroll --archive-dir archives
+go run ./cmd/fetcher replay --file "archives/<name>.json.gz" --fields quotes,count
+```
+
 ### 本地数据看板
 
 启动常驻服务后访问 [http://localhost:8080/](http://localhost:8080/)。
@@ -83,7 +104,7 @@ go run ./cmd/fetcherd --config config.yaml
 
 ### 配置与 API
 
-配置优先级从高到低为显式命令行参数、[YAML 配置](config.yaml)、内置默认值。当前两个站点均走 HTTP 抓取。浏览器抓取需本机安装 Edge 或 Chrome。
+配置优先级从高到低为显式命令行参数、[YAML 配置](config.yaml)、内置默认值。惠农网与肉交所行情页走 HTTP 抓取，动态练习页使用浏览器渲染。浏览器抓取需本机安装 Edge 或 Chrome。
 
 服务端 HTTP 重试在 YAML 的 `server` 下配置：
 
@@ -94,8 +115,13 @@ go run ./cmd/fetcherd --config config.yaml
 
 HTTP 临时网络错误及 `408`、`429`、`500`、`502`、`503`、`504` 会触发重试，实际等待取指数退避与 `Retry-After` 中较长者。
 
+页面归档默认关闭。`store.archive_dir`（或 `fetcherd --archive-dir`）指定目录后，列表页与详情页都会在提取前归档。`store.archive_retention`（或 `fetcherd --archive-retention`）控制服务按保留期清理，`0` 表示永久保留。一次性 `fetcher --archive-dir` 不启动自动清理。
+
 ```bash
 go run ./cmd/fetcherd --config config.yaml --port 8081 --db local.db
+
+# 开启页面归档，并清理超过 168 小时的归档
+go run ./cmd/fetcherd --archive-dir archives --archive-retention 168h
 ```
 
 在另一个终端提交任务并查询结果。
@@ -112,11 +138,17 @@ curl 'http://localhost:8081/api/history?from=2026-01-01T00:00:00Z&until=2026-02-
 curl http://localhost:8081/api/status
 
 curl -X POST http://localhost:8081/api/tasks/42/retry
+
+curl -H 'Content-Type: application/json' \
+  -d '{"url":"https://quotes.toscrape.com/scroll"}' \
+  http://localhost:8081/api/tasks
 ```
 
-`POST /api/tasks/{id}/retry` 仅允许重试 `failed` 任务，使用原任务 ID 重新入队并返回 `202` 与 `{"task_id":42}`；任务不存在返回 `404`，其他状态返回 `409`。`GET /api/status` 的 `totals` 提供进程启动以来的 `fetched`（实际抓取完成）、`cached`（TTL 缓存命中）与 `failed`（失败）任务计数；计数不持久化，重启后清零。
+`POST /api/tasks` 与 `/api/crawl` 可带 `max_pages`、`max_details`（`0`–`100`），规则与 CLI 相同。`POST /api/tasks/{id}/retry` 仅允许重试 `failed` 任务，使用原任务 ID 重新入队并返回 `202` 与 `{"task_id":42}`。任务不存在返回 `404`，其他状态返回 `409`。`GET /api/status` 的 `totals` 提供进程启动以来的 `fetched`（实际抓取完成）、`cached`（TTL 缓存命中）与 `failed`（失败）任务计数。计数不持久化，重启后清零。
 
-每个 SQLite 库由一个 `fetcherd` 实例调度。启动时服务会将中断的 `running` 任务恢复为 `pending`。导出命令可以在采集期间只读访问同一库。
+肉交所遍历任务由服务执行时，每完成一个列表页或一条详情就会把游标写入 SQLite 的 `task_options.checkpoint`。进程重启恢复 `running` 任务，或重试 `failed` 任务时，从已保存进度继续并跳过已收集条目，任务成功后清除断点。CLI 单次执行不写断点。遍历任务不复用 TTL 缓存。
+
+默认 `fetcherd` 是单机实例，内置调度与抓取。每个 SQLite 库仍只由一个调度中心持有。启动时服务会将中断的 `running` 任务恢复为 `pending`。导出命令可以在采集期间只读访问同一库。
 
 定时计划使用扁平抓取请求，`every`（Go duration，至少 `1s`）与 `daily_at`（服务器本地时间 `HH:MM`）必须二选一。计划到期后拆成普通抓取任务；错过的多个时隙合并执行，已有未完成任务时跳过重叠执行。恢复时跳过暂停期间的时隙，暂停或删除计划只影响后续派发。
 
@@ -132,6 +164,27 @@ curl -X PATCH -H 'Content-Type: application/json' \
   http://localhost:8081/api/schedules/1
 ```
 
+### 分布式运行
+
+在各终端设置相同的环境变量 `FG_WORKER_TOKEN`，令牌须非空且不含空白字符。先启动调度中心，再为每个 worker 单独开一个终端。
+
+令牌用于 `/internal/worker/` 下的节点接口。跨机部署时，HTTPS 代理只需向节点开放这个路径，看板和 `/api/` 仅供可信客户端访问。
+
+```bash
+# 调度中心：独占 SQLite、提取、归档与结果持久化，不启动本机浏览器
+go run ./cmd/fetcherd --distributed --port 8080 --db fetcher.db
+
+# HTTP worker：只负责页面抓取
+go run ./cmd/fetcherd worker --coordinator http://127.0.0.1:8080 --name node-a
+
+# 可选的浏览器 worker：额外处理需要渲染的任务
+go run ./cmd/fetcherd worker --coordinator http://127.0.0.1:8080 --name node-b --browser
+```
+
+`--distributed` 调度中心与 worker 之间通过 HTTP API 协作，调度中心要求至少一个能处理对应任务的 worker。HTTP worker 不能领取浏览器任务，`--browser` worker 可以处理 HTTP 和浏览器任务，每次领取一页。worker 只抓取并回传原始页面，提取、清洗、归档及 SQLite 写入全部留在调度中心。各节点使用不同的名称。worker 名称以 ASCII 字母或数字开头，可由 ASCII 字母、数字、`_`、`.`、`-` 组成，最长 64 字符。
+
+worker 只允许对本机回环地址使用明文 `http://`，其他地址必须使用 `https://`。跨机部署时，在调度中心前配置 TLS 反向代理，并将 `--coordinator` 指向经代理暴露的 HTTPS 地址。分布式模式下 `GET /api/status` 才包含 `cluster`，其中有 `waiting`、`leased`、`reassigned` 及 `workers` 状态。每个 worker 状态含 `name`、`browser`、`online`、`busy`、`last_seen`、`completed`。该租约视图保存在调度中心内存中，任务与遍历进度仍由 SQLite 持久化。
+
 ### 数据导出
 
 导出默认从 `fetcher.db` 读取各 URL 的当前结果，将 JSON 数组写到 stdout。`--format` 支持 `json`、`jsonl` 与 `csv`，`--site` 支持 `cnhnb`、`roujiaosuo` 与 `all`，`--url` 按 URL 精确筛选，`--output` 写入文件。`--history` 改为导出成功抓取历史；`--from`/`--until` 使用 RFC3339 且区间为 `[from, until)`，两参数必须与 `--history` 同用。
@@ -146,12 +199,16 @@ go run ./cmd/fetcher export --db local.db --format jsonl --history \
   --output cnhnb-history.jsonl
 ```
 
+### 采集健康
+
+`GET /api/status` 的 `site_health` 按站点列出本进程实际采集的 `successes`、`failures`、`consecutive_failures`、`checked_fields`、`missing_fields`、`avg_ms`、`last_success`、`last_count` 与 `warnings`。TTL 缓存命中不计入。告警包括请求字段缺失（`missing_fields`）、连续失败至少 3 次（`failures`）、空列表（`empty`）及同一 URL/字段/页数上限的条数下降超过一半（`row_drop`）。健康数据只保存在内存中，重启后清零，用于运行观察而非持久化审计。
+
 ### 能力与 API 端点
 
 | 能力 | 方法 | 路径 | 说明 |
 |------|------|------|------|
-| 语义批量抓取 | POST | `/api/crawl` | 展开请求并入队 |
-| 单 URL 抓取 | POST | `/api/tasks` | 提交一个 URL 任务 |
+| 语义批量抓取 | POST | `/api/crawl` | 展开请求并入队，可携带肉交所遍历上限 |
+| 单 URL 抓取 | POST | `/api/tasks` | 提交一个 URL 任务，可携带遍历上限，动态练习页走此入口 |
 | 任务查询 | GET | `/api/tasks`、`/api/tasks/{id}` | 按 `status` 与 `limit` 列任务，或查询单个任务 |
 | 失败任务重试 | POST | `/api/tasks/{id}/retry` | 仅 `failed` 可按原 ID 重新入队，成功返回 `202` |
 | 当前结果 | GET | `/api/results` | `?url=` 精确查询，或用 `offset`、`limit` 分页 |
@@ -159,7 +216,7 @@ go run ./cmd/fetcher export --db local.db --format jsonl --history \
 | 计划管理 | GET、POST | `/api/schedules` | 列出或创建定时计划 |
 | 计划变更 | PATCH、DELETE | `/api/schedules/{id}` | 暂停/恢复或删除计划 |
 | 站点目录 | GET | `/api/sites` | 返回站点、品种与省份 |
-| 服务状态 | GET | `/api/status` | 返回运行中任务数、上次轮询时间与错误，以及进程级 `totals` |
+| 服务状态 | GET | `/api/status` | 返回运行中任务数、轮询信息、进程级 `totals`、`site_health`，分布式模式另含 `cluster` |
 | 数据看板 | GET | `/` | 返回内嵌页面 |
 
 每个 URL 保留一条当前结果。临时任务在 TTL 内仅在存在覆盖全部请求字段的成功结果时复用，缓存命中不追加历史；周期采样绕过 TTL，实际执行时总会抓取。每次成功采样会更新当前结果并追加历史快照。更多细节见[架构文档](docs/architecture.md)与[开发计划](docs/dev-plan.md)。
@@ -170,6 +227,7 @@ go run ./cmd/fetcher export --db local.db --format jsonl --history \
 |------|------|----------|----------|------|
 | 惠农网（`cnhnb.com`） | [sites/cnhnb/](internal/crawler/extractor/sites/cnhnb/) | 各产地当日行情 | 元/斤 | 可用 |
 | 肉交所（`roujiaosuo.com`） | [sites/roujiaosuo/](internal/crawler/extractor/sites/roujiaosuo/) | 肉类商品挂牌价 | 元/吨 | 可用 |
+| 名言练习页（`quotes.toscrape.com`） | [extractor/quotes.go](internal/crawler/extractor/quotes.go) | 动态渲染的 `quotes` 与 `count` | — | 浏览器练习页 |
 
 ### 筛选与映射说明
 
@@ -191,7 +249,7 @@ go run ./cmd/fetcher export --db local.db --format jsonl --history \
 
 - 遵守目标站点的 `robots.txt` 与服务条款。
 - 仅做限速抓取与合理抖动，不采用对抗性绕过手段。
-- 仅采集公开行情数据，不涉及个人信息。
+- 仅采集公开数据，不涉及个人信息。
 
 ## 许可证
 
