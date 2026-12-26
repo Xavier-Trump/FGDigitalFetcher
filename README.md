@@ -1,6 +1,22 @@
-[![English](https://img.shields.io/badge/English-blue)](README.en.md)
+<h1 align="center">FGDigitalFetcher</h1>
 
-# FGDigitalFetcher — 农产品价格爬虫
+<p align="center"><strong>定时采集农产品价格，随时查看历史行情</strong></p>
+
+<p align="center">
+  <a href="https://github.com/Xavier-Trump/FGDigitalFetcher/releases/latest"><img src="https://img.shields.io/github/v/release/Xavier-Trump/FGDigitalFetcher?style=flat-square&amp;logo=github&amp;logoColor=white&amp;label=Release&amp;color=2563eb" alt="最新版本"></a>
+  <a href="go.mod"><img src="https://img.shields.io/badge/Go-1.26.5-008FBA?style=flat-square&amp;logo=go&amp;logoColor=white" alt="Go 1.26.5"></a>
+  <a href="https://pkg.go.dev/github.com/chromedp/chromedp@v0.15.1"><img src="https://img.shields.io/badge/chromedp-0.15.1-7952b3?style=flat-square&amp;logo=googlechrome&amp;logoColor=white" alt="chromedp 0.15.1"></a>
+  <a href="https://pkg.go.dev/github.com/PuerkitoBio/goquery@v1.12.0"><img src="https://img.shields.io/badge/goquery-1.12.0-168255?style=flat-square" alt="goquery 1.12.0"></a>
+  <a href="https://pkg.go.dev/modernc.org/sqlite@v1.56.0"><img src="https://img.shields.io/badge/SQLite-Pure%20Go-146792?style=flat-square" alt="SQLite · Pure Go"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache%202.0-d46724?style=flat-square" alt="Apache 2.0 license"></a>
+</p>
+
+<p align="center">
+  <a href="README.en.md"><ins>English</ins></a> ·
+  <a href="#快速开始"><ins>快速开始</ins></a> ·
+  <a href="docs/architecture.md"><ins>架构文档</ins></a> ·
+  <a href="docs/dev-plan.md"><ins>开发计划</ins></a>
+</p>
 
 > **背景**：FGDigitalFetcher 始于我实习期间参与的农产品价格抓取项目，当时主要负责 service 层与 crawler 层开发；此后我独立补全了自建 HTTP API、常驻调度器、SQLite 持久化、本地数据看板及 SPA 抓取框架（`BrowserFetcher`），形成完整的端到端架构。
 

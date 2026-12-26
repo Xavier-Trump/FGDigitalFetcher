@@ -1,6 +1,22 @@
-[![简体中文](https://img.shields.io/badge/%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-blue)](README.md)
+<h1 align="center">FGDigitalFetcher</h1>
 
-# FGDigitalFetcher — Agricultural Product Price Crawler
+<p align="center"><strong>Collect agricultural prices on a schedule and track changes over time.</strong></p>
+
+<p align="center">
+  <a href="https://github.com/Xavier-Trump/FGDigitalFetcher/releases/latest"><img src="https://img.shields.io/github/v/release/Xavier-Trump/FGDigitalFetcher?style=flat-square&amp;logo=github&amp;logoColor=white&amp;label=Release&amp;color=2563eb" alt="Latest release"></a>
+  <a href="go.mod"><img src="https://img.shields.io/badge/Go-1.26.5-008FBA?style=flat-square&amp;logo=go&amp;logoColor=white" alt="Go 1.26.5"></a>
+  <a href="https://pkg.go.dev/github.com/chromedp/chromedp@v0.15.1"><img src="https://img.shields.io/badge/chromedp-0.15.1-7952b3?style=flat-square&amp;logo=googlechrome&amp;logoColor=white" alt="chromedp 0.15.1"></a>
+  <a href="https://pkg.go.dev/github.com/PuerkitoBio/goquery@v1.12.0"><img src="https://img.shields.io/badge/goquery-1.12.0-168255?style=flat-square" alt="goquery 1.12.0"></a>
+  <a href="https://pkg.go.dev/modernc.org/sqlite@v1.56.0"><img src="https://img.shields.io/badge/SQLite-Pure%20Go-146792?style=flat-square" alt="SQLite · Pure Go"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache%202.0-d46724?style=flat-square" alt="Apache 2.0 license"></a>
+</p>
+
+<p align="center">
+  <a href="README.md"><ins>简体中文</ins></a> ·
+  <a href="#quick-start"><ins>Quick Start</ins></a> ·
+  <a href="docs/architecture.en.md"><ins>Architecture</ins></a> ·
+  <a href="docs/dev-plan.en.md"><ins>Roadmap</ins></a>
+</p>
 
 > **Background**: FGDigitalFetcher began as an agricultural price crawler during my internship, where I mainly worked on the service and crawler layers. I later independently built out the self-hosted HTTP API, resident scheduler, SQLite persistence, local dashboard, and SPA scraping framework (`BrowserFetcher`) into a complete end-to-end system.
 
