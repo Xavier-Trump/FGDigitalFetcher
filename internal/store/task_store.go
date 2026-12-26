@@ -12,12 +12,20 @@ import (
 
 // EnqueueTask 入队一个新任务，返回生成的任务 ID。
 func (s *SQLiteStore) EnqueueTask(ctx context.Context, t *model.Task) (int64, error) {
+	return enqueueTask(ctx, s.db, t)
+}
+
+type taskWriter interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}
+
+func enqueueTask(ctx context.Context, db taskWriter, t *model.Task) (int64, error) {
 	fieldsJSON, err := json.Marshal(t.Fields)
 	if err != nil {
 		return 0, fmt.Errorf("marshal fields: %w", err)
 	}
 	now := time.Now()
-	res, err := s.db.ExecContext(ctx, `
+	res, err := db.ExecContext(ctx, `
 		INSERT INTO tasks (url, fields_json, status, priority, created_at, updated_at)
 		VALUES (?, ?, ?, ?, ?, ?)`,
 		t.URL, string(fieldsJSON), string(model.TaskPending), t.Priority, now, now)
@@ -31,11 +39,14 @@ func (s *SQLiteStore) EnqueueTask(ctx context.Context, t *model.Task) (int64, er
 	return id, nil
 }
 
+const selectTask = `SELECT id, url, fields_json, status, priority,
+       COALESCE(result_id, 0), COALESCE(error_msg, ''), created_at, updated_at,
+       COALESCE((SELECT schedule_id FROM scheduled_tasks WHERE task_id = tasks.id), 0)
+ FROM tasks`
+
 // ListTasks 按状态查询任务，按 priority DESC、id ASC 排序。
 func (s *SQLiteStore) ListTasks(ctx context.Context, status model.TaskStatus, limit int) ([]*model.Task, error) {
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, url, fields_json, status, priority, COALESCE(result_id, 0), COALESCE(error_msg, ''), created_at, updated_at
-		FROM tasks
+	rows, err := s.db.QueryContext(ctx, selectTask+`
 		WHERE status = ?
 		ORDER BY priority DESC, id ASC
 		LIMIT ?`, string(status), limit)
@@ -57,9 +68,7 @@ func (s *SQLiteStore) ListTasks(ctx context.Context, status model.TaskStatus, li
 
 // GetTask 查询单个任务，不存在时返回 (nil, nil)。
 func (s *SQLiteStore) GetTask(ctx context.Context, id int64) (*model.Task, error) {
-	row := s.db.QueryRowContext(ctx, `
-		SELECT id, url, fields_json, status, priority, COALESCE(result_id, 0), COALESCE(error_msg, ''), created_at, updated_at
-		FROM tasks WHERE id = ?`, id)
+	row := s.db.QueryRowContext(ctx, selectTask+` WHERE id = ?`, id)
 	return scanTask(row)
 }
 
@@ -93,17 +102,17 @@ func (s *SQLiteStore) GetResultIDByURL(ctx context.Context, url string) (int64, 
 // row 复用 sqlite.go 里的 scanner 接口，兼容 *sql.Row 与 *sql.Rows。
 func scanTask(row scanner) (*model.Task, error) {
 	var (
-		id         int64
-		url        string
-		fieldsJSON string
-		status     string
-		priority   int
-		resultID   int64
-		errMsg     string
-		createdAt  time.Time
-		updatedAt  time.Time
+		id, scheduleID int64
+		url            string
+		fieldsJSON     string
+		status         string
+		priority       int
+		resultID       int64
+		errMsg         string
+		createdAt      time.Time
+		updatedAt      time.Time
 	)
-	if err := row.Scan(&id, &url, &fieldsJSON, &status, &priority, &resultID, &errMsg, &createdAt, &updatedAt); err != nil {
+	if err := row.Scan(&id, &url, &fieldsJSON, &status, &priority, &resultID, &errMsg, &createdAt, &updatedAt, &scheduleID); err != nil {
 		if err == sql.ErrNoRows {
 			return nil, nil
 		}
@@ -111,17 +120,79 @@ func scanTask(row scanner) (*model.Task, error) {
 	}
 
 	t := &model.Task{
-		ID:        id,
-		URL:       url,
-		Status:    model.TaskStatus(status),
-		Priority:  priority,
-		ResultID:  resultID,
-		ErrorMsg:  errMsg,
-		CreatedAt: createdAt,
-		UpdatedAt: updatedAt,
+		ID:         id,
+		ScheduleID: scheduleID,
+		URL:        url,
+		Status:     model.TaskStatus(status),
+		Priority:   priority,
+		ResultID:   resultID,
+		ErrorMsg:   errMsg,
+		CreatedAt:  createdAt,
+		UpdatedAt:  updatedAt,
 	}
 	if err := json.Unmarshal([]byte(fieldsJSON), &t.Fields); err != nil {
 		return nil, fmt.Errorf("unmarshal fields: %w", err)
 	}
 	return t, nil
+}
+
+// CommitResult 原子写入当前值、快照和任务关联。任务状态已变化时回滚整次写入。
+func (s *SQLiteStore) CommitResult(ctx context.Context, taskID int64, result *model.ScrapeResult) (int64, error) {
+	if result == nil || len(result.Fields) == 0 || len(result.Errors) > 0 {
+		return 0, fmt.Errorf("invalid task result")
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	id, err := saveResult(ctx, tx, result, taskID)
+	if err != nil {
+		return 0, err
+	}
+	res, err := tx.ExecContext(ctx, `
+		UPDATE tasks SET status='done', result_id=?, error_msg='', updated_at=?
+		WHERE id=? AND url=? AND status IN ('pending','running')`, id, time.Now(), taskID, result.URL)
+	if err != nil {
+		return 0, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, err
+	}
+	if n != 1 {
+		return 0, fmt.Errorf("task %d no longer active or URL mismatch", taskID)
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return id, nil
+}
+
+func (s *SQLiteStore) RecoverRunning(ctx context.Context) error {
+	_, err := s.db.ExecContext(ctx, `
+		UPDATE tasks SET status='pending', result_id=NULL, error_msg=NULL, updated_at=?
+		WHERE status='running'`, time.Now())
+	return err
+}
+
+func (s *SQLiteStore) ClaimTask(ctx context.Context, id int64) (bool, error) {
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE tasks SET status='running',updated_at=? WHERE id=? AND status='pending'`, time.Now(), id)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
+}
+
+func (s *SQLiteStore) RetryTask(ctx context.Context, id int64) (bool, error) {
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE tasks SET status='pending', result_id=NULL, error_msg=NULL, updated_at=?
+		WHERE id=? AND status='failed'`, time.Now(), id)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
 }

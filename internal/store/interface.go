@@ -26,6 +26,7 @@ type Store interface {
 
 	// ListResults 分页查询结果列表
 	ListResults(ctx context.Context, offset, limit int) ([]*model.ScrapeResult, error)
+	ListHistory(ctx context.Context, url string, from, until time.Time, offset, limit int) ([]*model.ScrapeResult, error)
 
 	// DeleteResult 软删除一条结果（标记 is_deleted，不物理删除）
 	DeleteResult(ctx context.Context, id int64) error
@@ -49,6 +50,24 @@ type Store interface {
 	// UpdateTaskStatus 更新任务状态，并可选写回关联结果 ID 与错误信息。
 	UpdateTaskStatus(ctx context.Context, id int64, status model.TaskStatus, resultID int64, errMsg string) error
 
+	// RecoverRunning 在调度器启动时一次性恢复上次中断的任务。
+	RecoverRunning(ctx context.Context) error
+
+	// ClaimTask 仅可认领仍在等待的任务。
+	ClaimTask(ctx context.Context, id int64) (bool, error)
+
+	// RetryTask 仅将失败任务原地重新入队。
+	RetryTask(ctx context.Context, id int64) (bool, error)
+
 	// GetResultIDByURL 根据 URL 查询已保存结果的 ID，用于任务关联结果；无则返回 0。
 	GetResultIDByURL(ctx context.Context, url string) (int64, error)
+
+	// CommitResult 在同一事务内保存当前结果、追加历史并完成任务。
+	CommitResult(ctx context.Context, taskID int64, result *model.ScrapeResult) (int64, error)
+
+	CreateSchedule(ctx context.Context, schedule *model.Schedule) (int64, error)
+	ListSchedules(ctx context.Context) ([]*model.Schedule, error)
+	SetSchedulePaused(ctx context.Context, id int64, paused bool, now time.Time) (*model.Schedule, error)
+	DeleteSchedule(ctx context.Context, id int64) (bool, error)
+	DispatchDue(ctx context.Context, now time.Time) error
 }

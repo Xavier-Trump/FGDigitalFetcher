@@ -24,6 +24,7 @@
       --shadow: 0 1px 3px rgba(24, 42, 32, .07);
     }
     * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
     body {
       margin: 0;
       background: var(--bg);
@@ -99,7 +100,124 @@
     #more-btn { display: block; margin: 0 auto 36px; }
     #more-btn[hidden] { display: none; }
     #refresh-btn:hover, #more-btn:hover { border-color: var(--moss); }
+    #refresh-btn:disabled, #more-btn:disabled,
+    .secondary-btn:disabled, .primary-btn:disabled, .danger-btn:disabled, .retry-btn:disabled {
+      opacity: .58; cursor: not-allowed;
+    }
+    .secondary-btn, .retry-btn, .primary-btn, .danger-btn {
+      appearance: none; cursor: pointer; border-radius: 8px; font-family: inherit;
+      font-size: 13px; line-height: 1.35; padding: 7px 13px; white-space: nowrap;
+    }
+    .secondary-btn, .retry-btn {
+      border: 1px solid var(--field-line); background: var(--field-bg); color: var(--ink);
+    }
+    .secondary-btn:hover, .retry-btn:hover { border-color: var(--moss); }
+    .primary-btn {
+      border: 1px solid var(--moss); background: var(--moss); color: #fff; font-weight: 600;
+    }
+    .primary-btn:hover { background: var(--moss-deep); border-color: var(--moss-deep); }
+    .danger-btn {
+      border: 1px solid #d9a094; background: var(--up-bg); color: var(--up);
+    }
+    .danger-btn:hover { border-color: var(--up); }
+    button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible {
+      outline: 2px solid var(--moss); outline-offset: 2px;
+    }
+    .field:focus-within { border-color: var(--moss); box-shadow: 0 0 0 2px rgba(51, 86, 63, .12); }
     .hint { font-size: 12px; color: var(--muted); }
+    .form-error { margin: 8px 0 0; color: var(--up); font-size: 12px; }
+    .form-error:empty { display: none; }
+    .load-error {
+      display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+      border: 1px solid #e0b6ad; background: var(--up-bg); color: #7f2f20;
+      border-radius: 10px; padding: 10px 13px; font-size: 13px; margin-bottom: 10px;
+    }
+    .result-notice { width: calc(100% - 56px); max-width: 1064px; margin: 10px auto; }
+    .result-loading { text-align: center; padding: 8px 0; }
+    .result-error { margin-bottom: 14px; }
+    .result-error span { flex: 1 1 240px; }
+    .history-toggle {
+      display: inline-flex; align-items: center; gap: 6px; min-height: 34px;
+      border: 1px solid var(--field-line); background: var(--field-bg); color: var(--ink);
+      border-radius: 8px; padding: 6px 11px; font-size: 13px; cursor: pointer; user-select: none;
+    }
+    .history-toggle:hover { border-color: var(--moss); }
+    .history-toggle input { margin: 0; accent-color: var(--moss); }
+    .history-panel {
+      display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+      padding: 12px 14px 14px; border-top: 1px solid var(--line); background: #fbfdfb;
+    }
+    .history-panel input[type="text"] { min-width: 210px; }
+    .history-panel input[type="datetime-local"] { min-width: 188px; }
+    .history-panel .form-error { margin: 0; flex-basis: 100%; }
+
+    /* ── 采集计划 ─────────────────────────── */
+    .schedule-section { max-width: 1120px; margin: 18px auto 0; padding: 0 28px; }
+    .schedule-panel {
+      background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+      box-shadow: var(--shadow); overflow: hidden;
+    }
+    .schedule-panel > summary {
+      display: flex; align-items: center; gap: 10px; cursor: pointer; list-style: none;
+      padding: 13px 20px; font-family: Georgia, "Songti SC", "Noto Serif SC", "SimSun", serif;
+      font-size: 16px; font-weight: 600;
+    }
+    .schedule-panel > summary::-webkit-details-marker { display: none; }
+    .schedule-panel > summary::before { content: "▸"; color: var(--moss); font-family: sans-serif; }
+    .schedule-panel[open] > summary::before { content: "▾"; }
+    .schedule-panel[open] > summary { border-bottom: 1px solid var(--line); }
+    .schedule-summary-hint {
+      margin-left: auto; font: 12px/1.4 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+      color: var(--muted); font-weight: 400;
+    }
+    .schedule-body { padding: 15px 20px 20px; }
+    .schedule-form {
+      border: 1px solid var(--line); border-radius: 10px; background: #fbfdfb;
+      padding: 12px 14px;
+    }
+    .sched-context-row { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; margin-bottom: 10px; }
+    .sched-context-label { color: var(--muted); font-size: 12px; }
+    .sched-context { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+    .sched-form-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .sched-frequency { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+    .radio-option {
+      display: inline-flex; align-items: center; gap: 5px; min-height: 34px;
+      border: 1px solid var(--field-line); background: var(--field-bg); border-radius: 8px;
+      padding: 5px 10px; font-size: 13px; cursor: pointer;
+    }
+    .radio-option input { margin: 0; accent-color: var(--moss); }
+    .sched-field input { min-width: 105px; }
+    #schedule-submit { margin-left: auto; min-height: 34px; }
+    .schedule-hints { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 7px; }
+    .schedule-list-head {
+      display: flex; align-items: center; gap: 10px; justify-content: space-between;
+      margin: 18px 0 8px;
+    }
+    .schedule-list-head h2 {
+      margin: 0; font-size: 14px; font-weight: 650; font-family: inherit;
+    }
+    .schedule-list-state { margin: 0 0 9px; }
+    .schedule-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 9px; }
+    .schedule-item {
+      display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+      border: 1px solid var(--line); border-radius: 10px; background: #fbfdfb; padding: 11px 13px;
+    }
+    .schedule-info { flex: 1 1 360px; min-width: 0; }
+    .schedule-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .schedule-title { font-size: 13.5px; font-weight: 650; overflow-wrap: anywhere; }
+    .schedule-state {
+      border: 1px solid var(--field-line); border-radius: 999px; padding: 1px 8px;
+      font-size: 11.5px; font-weight: 650; white-space: nowrap;
+    }
+    .schedule-state.active { color: var(--down); background: var(--down-bg); border-color: #a9c9b1; }
+    .schedule-state.paused { color: var(--muted); background: var(--field-bg); }
+    .schedule-meta {
+      display: flex; gap: 3px 14px; flex-wrap: wrap; margin-top: 5px;
+      color: var(--muted); font-size: 12px;
+    }
+    .schedule-meta time, .schedule-meta code { color: var(--ink); overflow-wrap: anywhere; }
+    .schedule-actions { display: flex; align-items: center; gap: 7px; margin-left: auto; }
+    .schedule-actions button { min-height: 31px; padding: 5px 11px; }
 
     /* ── 站点模块 ─────────────────────────── */
     main { max-width: 1120px; margin: 18px auto 56px; padding: 0 28px; }
@@ -157,6 +275,11 @@
 
     .empty-state { text-align: center; color: var(--muted); padding: 56px 0; }
     .empty-state .icon { font-size: 38px; margin-bottom: 10px; }
+    .result-meta {
+      display: flex; gap: 3px 12px; flex-wrap: wrap; align-items: center;
+      margin-top: 4px; font-size: 11.5px; color: var(--muted);
+    }
+    .result-meta code, .result-meta .meta-value { color: var(--ink); overflow-wrap: anywhere; }
     .toast {
       position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%);
       background: var(--moss-deep); color: #fff; padding: 9px 20px; border-radius: 8px;
@@ -166,9 +289,40 @@
     .toast.show { opacity: 1; }
 
     @media (max-width: 640px) {
+      header { padding: 18px 16px 20px; }
       header .wrap { flex-direction: column; align-items: flex-start; }
       .status-row { margin-left: 0; }
+      .toolbar { margin: 14px 12px 0; padding: 0 12px; }
+      .tabs { padding: 0 4px; }
+      .controls { align-items: stretch; padding: 12px; }
+      .controls .field { width: 100%; }
+      .controls .field input, .controls .field select { flex: 1; min-width: 0; }
+      .history-toggle { justify-content: center; width: 100%; min-height: 40px; }
+      #refresh-btn { flex: 1 1 120px; min-height: 40px; }
       #crawl-btn { margin-left: 0; width: 100%; }
+      .history-panel { align-items: stretch; padding: 12px; }
+      .history-panel .field { width: 100%; }
+      .history-panel .field input { width: 100%; min-width: 0; }
+      .history-panel .secondary-btn, .history-panel .primary-btn { flex: 1 1 120px; min-height: 38px; }
+      .schedule-section { margin-top: 14px; padding: 0 12px; }
+      .schedule-panel > summary { padding: 12px 14px; }
+      .schedule-summary-hint { flex: 1 1 140px; text-align: right; }
+      .schedule-body { padding: 12px 13px 15px; }
+      .sched-form-row { align-items: stretch; }
+      .sched-frequency { width: 100%; }
+      .radio-option { flex: 1 1 120px; justify-content: center; min-height: 40px; }
+      .sched-field { width: 100%; }
+      .sched-field input { flex: 1; min-width: 0; }
+      #schedule-submit { width: 100%; min-height: 40px; margin-left: 0; }
+      .schedule-list-head { margin-top: 15px; }
+      .schedule-item { align-items: stretch; }
+      .schedule-info { flex-basis: 100%; }
+      .schedule-actions { width: 100%; margin-left: 0; }
+      .schedule-actions button { flex: 1; min-height: 38px; }
+      main { margin: 16px 12px 44px; padding: 0; }
+      .result-notice { width: calc(100% - 24px); }
+      .table-wrap { padding: 8px 12px 14px; }
+      #more-btn { min-height: 40px; }
     }
   </style>
 </head>
@@ -200,16 +354,97 @@
         <select id="province"><option value="">全国</option></select>
       </span>
       <span class="hint" id="grab-hint">先选一个站点</span>
-      <button id="refresh-btn">刷新</button>
-      <button id="crawl-btn" disabled>开始抓取</button>
+      <label class="history-toggle" for="history-toggle">
+        <input id="history-toggle" type="checkbox" aria-controls="history-panel">
+        <span>历史记录</span>
+      </label>
+      <button id="refresh-btn" type="button">刷新</button>
+      <button id="crawl-btn" type="button" disabled>开始抓取</button>
+    </div>
+    <div class="history-panel" id="history-panel" aria-label="历史记录筛选" hidden>
+      <span class="field">
+        <label for="history-url">URL</label>
+        <input id="history-url" type="text" placeholder="输入完整 URL 筛选" autocomplete="off">
+      </span>
+      <span class="field">
+        <label for="history-from">起始（含）</label>
+        <input id="history-from" type="datetime-local" step="1">
+      </span>
+      <span class="field">
+        <label for="history-until">截止（不含）</label>
+        <input id="history-until" type="datetime-local" step="1">
+      </span>
+      <button id="history-apply" class="primary-btn" type="button">应用筛选</button>
+      <button id="history-reset" class="secondary-btn" type="button">重置</button>
+      <span class="hint">时间按浏览器本地时区输入</span>
+      <span class="form-error" id="history-error" role="alert" aria-live="polite"></span>
     </div>
   </div>
 
+  <section class="schedule-section" aria-label="采集计划">
+    <details class="schedule-panel" id="schedule-panel">
+      <summary>
+        <span>采集计划</span>
+        <span class="schedule-summary-hint" id="sched-count" aria-live="polite">读取中…</span>
+      </summary>
+      <div class="schedule-body">
+        <form class="schedule-form" id="schedule-form">
+          <div class="sched-context-row">
+            <span class="sched-context-label">当前目标</span>
+            <span class="sched-context" id="schedule-context" aria-live="polite">请先在上方选择站点</span>
+          </div>
+          <div class="sched-form-row">
+            <div class="sched-frequency" role="radiogroup" aria-label="执行周期">
+              <label class="radio-option">
+                <input type="radio" name="sched-kind" value="every" checked>
+                <span>每隔</span>
+              </label>
+              <label class="radio-option">
+                <input type="radio" name="sched-kind" value="daily_at">
+                <span>每日定时</span>
+              </label>
+            </div>
+            <span class="field sched-field" id="sched-every-field">
+              <label for="sched-every">间隔</label>
+              <input id="sched-every" type="text" value="2h" placeholder="例如 2h" autocomplete="off" aria-describedby="sched-every-hint" required>
+            </span>
+            <span class="field sched-field" id="sched-daily-field" hidden>
+              <label for="sched-daily">时间</label>
+              <input id="sched-daily" type="time" value="09:00" step="60" aria-describedby="sched-daily-hint" disabled required>
+            </span>
+            <button class="primary-btn" id="schedule-submit" type="submit" disabled>创建计划</button>
+          </div>
+          <div class="schedule-hints">
+            <span class="hint" id="sched-every-hint">Go 时长，例如 2h、30m、1h30m</span>
+            <span class="hint" id="sched-daily-hint" hidden>HH:MM，按服务器本地时间执行</span>
+          </div>
+          <p class="form-error" id="schedule-error" role="alert" aria-live="polite"></p>
+        </form>
+
+        <div class="schedule-list-head">
+          <h2>已创建计划</h2>
+          <button class="secondary-btn" id="schedules-refresh" type="button">刷新计划</button>
+        </div>
+        <div class="load-error" id="schedules-error" role="alert" hidden>
+          <span id="schedules-error-msg"></span>
+          <button class="retry-btn" id="schedules-retry" type="button">重试</button>
+        </div>
+        <p class="hint schedule-list-state" id="schedules-state" aria-live="polite">正在加载计划…</p>
+        <ul class="schedule-list" id="schedule-list"></ul>
+      </div>
+    </details>
+  </section>
+
+  <div class="hint result-notice result-loading" id="results-loading" role="status" aria-live="polite" hidden>正在加载结果…</div>
+  <div class="load-error result-notice result-error" id="results-error" role="alert" hidden>
+    <span id="results-error-msg"></span>
+    <button class="retry-btn" id="results-retry" type="button">重试</button>
+  </div>
   <main id="modules"></main>
 
   <div class="empty-state" id="empty" hidden>
     <div class="icon">🌾</div>
-    还没有抓取结果<br><span style="font-size:12px">选好站点和品种，点「开始抓取」</span>
+    <span id="empty-title">还没有抓取结果</span><br><span id="empty-hint" style="font-size:12px">选好站点和品种，点「开始抓取」</span>
   </div>
 
   <button id="more-btn" hidden>加载更多结果</button>
@@ -228,6 +463,9 @@
     let currentSite = '';    // 当前 tab（'' = 全部）
     let currentCat = '';     // 当前选中品种
     let crawling = false;
+    let currentMode = 'latest';
+    let appliedHistory = { url: '', from: '', until: '' };
+    let schedulesCreating = false;
 
     function toast(msg) {
       const t = $('#toast');
@@ -237,10 +475,27 @@
       t._h = setTimeout(() => t.classList.remove('show'), 2600);
     }
 
+    function element(tag, className, text) {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      if (text != null) node.textContent = text;
+      return node;
+    }
+
+    async function responseError(response, fallback) {
+      let message = '';
+      try {
+        const body = await response.json();
+        if (body && typeof body.error === 'string') message = body.error;
+      } catch {}
+      return message || (fallback || '请求失败') + '（HTTP ' + response.status + '）';
+    }
+
     /* ── 状态 ── */
     async function loadStatus() {
       try {
         const r = await fetch('/api/status');
+        if (!r.ok) throw new Error('HTTP ' + r.status);
         const s = await r.json();
         $('#dot').className = 'dot' + (s.active_tasks > 0 ? '' : ' idle');
         $('#srv-state').textContent = s.active_tasks > 0 ? '抓取中' : '空闲';
@@ -253,11 +508,13 @@
     async function loadSites() {
       try {
         const r = await fetch('/api/sites');
+        if (!r.ok) throw new Error('HTTP ' + r.status);
         const d = await r.json();
         sites = d.sites || [];
         renderTabs();
         updatePicker();
-      } catch { sites = []; renderTabs(); }
+        renderModules();
+      } catch { sites = []; renderTabs(); updatePicker(); renderModules(); }
     }
 
     function renderTabs() {
@@ -301,12 +558,15 @@
       const btn = $('#crawl-btn');
       btn.disabled = !src || crawling;
       $('#grab-hint').textContent = src ? '' : '先选一个站点';
+      updateScheduleContext();
     }
 
     $('#cat').addEventListener('input', () => {
       currentCat = $('#cat').value;
       renderModules();
+      updateScheduleContext();
     });
+    $('#province').addEventListener('change', updateScheduleContext);
 
     /* ── 抓取 ── */
     async function doCrawl() {
@@ -374,38 +634,213 @@
     }
     $('#crawl-btn').onclick = doCrawl;
 
-    /* ── 结果渲染 ── */
+    /* ── 结果 / 历史记录 ── */
     const pageSize = 50;
     const more = $('#more-btn');
+    const resultLoadingNotice = $('#results-loading');
+    const resultErrorBox = $('#results-error');
+    const resultErrorMessage = $('#results-error-msg');
+    const emptyBox = $('#empty');
+    const emptyTitle = $('#empty-title');
+    const emptyHint = $('#empty-hint');
+    const zeroTimePattern = /^0001-01-01T00:00:00(?:\.0+)?(?:Z|[+-]\d{2}:\d{2})$/;
     let nextOffset = 0;
-    let resultsRequest;
+    let resultsRequest = null;
+    let resultRequestSeq = 0;
+    let resultsLoading = false;
+    let resultsLoadingLabel = '正在加载结果…';
+    let resultsErrorRetry = null;
+    let loadedViewKey = '';
+
+    function currentViewKey() {
+      return currentMode === 'latest'
+        ? 'latest'
+        : JSON.stringify(['history', appliedHistory.url, appliedHistory.from, appliedHistory.until]);
+    }
+
+    function clearResultsError() {
+      resultErrorBox.hidden = true;
+      resultErrorMessage.textContent = '';
+      resultsErrorRetry = null;
+    }
+
+    function showResultsError(message, append) {
+      resultErrorMessage.textContent = message;
+      resultErrorBox.hidden = false;
+      resultsErrorRetry = () => loadResults(append);
+      renderModules();
+    }
+
+    function resultTimestampText(result) {
+      const raw = result && Object.prototype.hasOwnProperty.call(result, 'Timestamp')
+        ? result.Timestamp
+        : result?.timestamp;
+      if (raw == null || raw === '') return '—';
+      const value = String(raw);
+      return zeroTimePattern.test(value) ? value + '（零值）' : value;
+    }
+
+    function marketDateText(fields) {
+      const raw = fields?.date?.Value ?? fields?.date?.value;
+      if (raw == null || String(raw).trim() === '') return '';
+      return String(raw);
+    }
+
+    function resultMetaMarkup(result, fields) {
+      const timestamp = resultTimestampText(result);
+      const marketDate = marketDateText(fields);
+      return `<div class="result-meta">
+        <span>抓取完成 <code>${esc(timestamp)}</code></span>
+        ${marketDate ? `<span>行情日期 <span class="meta-value">${esc(marketDate)}</span></span>` : ''}
+      </div>`;
+    }
+
+    function updateResultNotices(visibleCount) {
+      resultLoadingNotice.hidden = !resultsLoading;
+      resultLoadingNotice.textContent = resultsLoadingLabel;
+      const hasError = !resultErrorBox.hidden;
+      emptyBox.hidden = resultsLoading || hasError || visibleCount > 0 || !more.hidden;
+      if (currentMode === 'history') {
+        emptyTitle.textContent = '没有符合条件的历史记录';
+        emptyHint.textContent = '调整时间范围或 URL 筛选后再试';
+      } else {
+        emptyTitle.textContent = '还没有抓取结果';
+        emptyHint.textContent = '选好站点和品种，点「开始抓取」';
+      }
+    }
+
     async function loadResults(append = false) {
-      // 刷新时取消旧请求，避免慢响应覆盖新数据。多取一条判断是否还有下一页。
+      const viewKey = currentViewKey();
+      if (append && loadedViewKey !== viewKey) return;
+
+      // 新请求取消旧请求，并用序号阻止已取消请求的回调改写当前视图。
       resultsRequest?.abort();
-      resultsRequest = new AbortController();
+      const controller = new AbortController();
+      resultsRequest = controller;
+      const requestSeq = ++resultRequestSeq;
+      const mode = currentMode;
+      const filters = { ...appliedHistory };
       const offset = append ? nextOffset : 0;
+
+      if (!append) {
+        loadedViewKey = viewKey;
+        results = [];
+        nextOffset = 0;
+        more.hidden = true;
+      }
+      clearResultsError();
+      resultsLoading = true;
+      resultsLoadingLabel = append ? '正在加载更多结果…' : '正在加载结果…';
       more.disabled = true;
+      more.textContent = '加载中…';
+      renderModules();
+
       try {
-        const r = await fetch('/api/results?offset=' + offset + '&limit=' + (pageSize + 1), {
-          signal: resultsRequest.signal,
+        const params = new URLSearchParams();
+        if (mode === 'history') {
+          if (filters.url) params.set('url', filters.url);
+          if (filters.from) params.set('from', filters.from);
+          if (filters.until) params.set('until', filters.until);
+        }
+        params.set('offset', String(offset));
+        params.set('limit', String(pageSize + 1));
+        const endpoint = mode === 'history' ? '/api/history' : '/api/results';
+        const response = await fetch(endpoint + '?' + params.toString(), {
+          signal: controller.signal,
         });
-        if (!r.ok) throw new Error('HTTP ' + r.status);
-        const page = (await r.json()).results || [];
+        if (requestSeq !== resultRequestSeq) return;
+        if (!response.ok) throw new Error(await responseError(response, '结果加载失败'));
+        const payload = await response.json();
+        if (requestSeq !== resultRequestSeq) return;
+        const page = Array.isArray(payload.results) ? payload.results : [];
         const rows = page.slice(0, pageSize);
-        // 抓取期间更新时间可能改变分页边界，同一 URL 只展示一次。
-        const byURL = new Map((append ? results : []).map(row => [row.URL, row]));
-        for (const row of rows) byURL.set(row.URL, row);
-        results = Array.from(byURL.values());
+
+        if (mode === 'history') {
+          // 历史快照允许同一 URL 出现多次，不能按 URL 合并。
+          results = append ? results.concat(rows) : rows;
+        } else {
+          // 抓取期间更新时间可能改变分页边界，同一 URL 只展示一次。
+          const byURL = new Map((append ? results : []).map(row => [row.URL, row]));
+          for (const row of rows) byURL.set(row.URL, row);
+          results = Array.from(byURL.values());
+        }
         nextOffset = offset + rows.length;
         more.hidden = page.length <= pageSize;
         renderModules();
       } catch (e) {
-        if (e.name === 'AbortError') return;
-        toast('结果加载失败：' + e.message);
+        if (e.name === 'AbortError' || requestSeq !== resultRequestSeq) return;
+        const message = '结果加载失败：' + (e.message || '未知错误');
+        showResultsError(message, append);
+        toast(message);
+      } finally {
+        if (requestSeq !== resultRequestSeq) return;
+        resultsLoading = false;
+        more.disabled = false;
+        more.textContent = '加载更多结果';
+        renderModules();
       }
-      more.disabled = false;
     }
-    more.onclick = () => loadResults(true);
+
+    more.onclick = () => {
+      if (!more.hidden) loadResults(true);
+    };
+    $('#results-retry').onclick = () => {
+      const retry = resultsErrorRetry;
+      clearResultsError();
+      renderModules();
+      if (retry) retry();
+    };
+
+    function inputToRFC3339(input, label) {
+      if (input.validity && input.validity.badInput) throw new Error(label + '格式无效');
+      if (!input.value) return '';
+      const parsed = new Date(input.value);
+      if (Number.isNaN(parsed.getTime())) throw new Error(label + '格式无效');
+      return parsed.toISOString();
+    }
+
+    function applyHistoryFilters() {
+      const errorBox = $('#history-error');
+      const urlInput = $('#history-url');
+      const fromInput = $('#history-from');
+      const untilInput = $('#history-until');
+      errorBox.textContent = '';
+      let from = '';
+      let until = '';
+      try {
+        from = inputToRFC3339(fromInput, '起始时间');
+        until = inputToRFC3339(untilInput, '截止时间');
+      } catch (e) {
+        errorBox.textContent = e.message;
+        return;
+      }
+      if (from && until && new Date(from).getTime() >= new Date(until).getTime()) {
+        errorBox.textContent = '起始时间必须早于截止时间（截止时间不含）';
+        fromInput.focus();
+        return;
+      }
+      appliedHistory = { url: urlInput.value.trim(), from, until };
+      loadResults(false);
+    }
+
+    $('#history-toggle').addEventListener('change', (event) => {
+      currentMode = event.target.checked ? 'history' : 'latest';
+      $('#history-panel').hidden = !event.target.checked;
+      $('#history-error').textContent = '';
+      loadResults(false);
+    });
+    $('#history-apply').onclick = applyHistoryFilters;
+    $('#history-reset').onclick = () => {
+      $('#history-url').value = '';
+      $('#history-from').value = '';
+      $('#history-until').value = '';
+      $('#history-error').textContent = '';
+      appliedHistory = { url: '', from: '', until: '' };
+      loadResults(false);
+    };
+    for (const id of ['#history-url', '#history-from', '#history-until']) {
+      $(id).addEventListener('input', () => { $('#history-error').textContent = ''; });
+    }
 
     function hostOf(url) {
       try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return url; }
@@ -428,7 +863,7 @@
       const keys = Object.keys(bySite);
       const visible = keys.filter(k => !currentSite || k === currentSite);
 
-      $('#empty').hidden = visible.length > 0 || !more.hidden;
+      updateResultNotices(visible.length);
       for (const st of visible) {
         wrap.appendChild(renderModule(st, bySite[st]));
       }
@@ -463,8 +898,8 @@
       el.innerHTML = `
         <div class="module-head">
           <span class="module-title">${esc(name)}</span>
-          ${unit ? `<span class="unit-pill">${unit}</span>` : ''}
-          <span class="module-meta">${list.length} 条结果${latest ? ' · 最新 ' + esc(latest) : ''}</span>
+          ${unit ? `<span class="unit-pill">${esc(unit)}</span>` : ''}
+          <span class="module-meta">${list.length} 条结果${latest ? ' · 最新行情 ' + esc(latest) : ''}</span>
         </div>
         ${cats.size > 1 ? `<div class="chips"><button class="chip${!activeCat ? ' active' : ''}" data-cat="">全部</button>${chips}</div>` : ''}
         <div class="table-wrap">${rows}</div>`;
@@ -473,6 +908,7 @@
           currentCat = b.dataset.cat;
           $('#cat').value = currentCat;
           renderModules();
+          updateScheduleContext();
         };
       });
       return el;
@@ -488,7 +924,7 @@
           <tr class="group-head"><td colspan="6" style="color:var(--muted);font-size:12px">
             ${esc(f.category?.Value || '')} · ${esc(r.URL)} · 均价
             ${avg != null ? `<span class="price-tag main">${fmt(avg)}</span>` : '—'}
-            · 抓取于 ${esc(f.date?.Value || '—')}
+            ${resultMetaMarkup(r, f)}
           </td></tr>`;
         if (!items.length) {
           rows += `<tr><td colspan="6" style="color:var(--muted)">没有「${esc(activeCat || '该品种')}」的明细</td></tr>`;
@@ -521,7 +957,8 @@
         const f = r.Fields || {};
         const items = f.item_list?.Value || [];
         rows += `<tr class="group-head"><td colspan="5" style="color:var(--muted);font-size:12px">
-          共 ${esc(f.total?.Value ?? items.length)} 件商品 · ${esc(r.URL)} · 抓取于 ${esc(f.date?.Value || '—')}
+          共 ${esc(f.total?.Value ?? items.length)} 件商品 · ${esc(r.URL)}
+          ${resultMetaMarkup(r, f)}
         </td></tr>`;
         if (!items.length) {
           rows += `<tr><td colspan="5" style="color:var(--muted)">无商品明细</td></tr>`;
@@ -543,13 +980,323 @@
       return `<table>${rows}</table>`;
     }
 
-    $('#refresh-btn').onclick = () => { loadStatus(); loadResults(); };
+    /* ── 采集计划 ── */
+    const scheduleErrorBox = $('#schedules-error');
+    const scheduleErrorMessage = $('#schedules-error-msg');
+    const scheduleList = $('#schedule-list');
+    const scheduleState = $('#schedules-state');
+    let schedules = [];
+    let schedulesLoading = false;
+    let schedulesRequest = null;
+    let schedulesErrorRetry = null;
+    const schedulesBusy = new Set();
 
+    function setScheduleFormError(message) {
+      $('#schedule-error').textContent = message || '';
+    }
+
+    function updateScheduleContext() {
+      const context = $('#schedule-context');
+      const submit = $('#schedule-submit');
+      const source = currentSite ? sites.find(site => site.site === currentSite) : null;
+      if (!source) {
+        context.textContent = '请先在上方选择站点';
+        submit.disabled = true;
+        return;
+      }
+      const category = $('#cat').value.trim();
+      const selectedProvince = $('#province').value;
+      const provinceLabel = selectedProvince === '__all__'
+        ? '全部省份'
+        : (selectedProvince || '全国');
+      context.textContent =
+        (SITE_NAMES[currentSite] || currentSite) +
+        ' · 品种「' + (category || '默认品种') + '」 · ' + provinceLabel;
+      submit.disabled = schedulesCreating;
+    }
+
+    function updateTimingControls() {
+      const selected = document.querySelector('input[name="sched-kind"]:checked');
+      const isEvery = !selected || selected.value === 'every';
+      $('#sched-every-field').hidden = !isEvery;
+      $('#sched-every').disabled = !isEvery;
+      $('#sched-daily-field').hidden = isEvery;
+      $('#sched-daily').disabled = isEvery;
+      $('#sched-every-hint').hidden = !isEvery;
+      $('#sched-daily-hint').hidden = isEvery;
+    }
+
+    async function createSchedule(event) {
+      event.preventDefault();
+      if (schedulesCreating) return;
+      setScheduleFormError('');
+
+      const category = $('#cat').value.trim();
+      const selectedProvince = $('#province').value;
+      if (!currentSite) {
+        setScheduleFormError('请先在上方选择站点');
+        return;
+      }
+      if (!selectedProvince && !category) {
+        setScheduleFormError('全国计划请先填写品种，或选择省份使用默认品种');
+        $('#cat').focus();
+        return;
+      }
+
+      const body = { site: currentSite, category };
+      if (selectedProvince === '__all__') body.all_provinces = true;
+      else if (selectedProvince) body.province = selectedProvince;
+
+      const selectedKind = document.querySelector('input[name="sched-kind"]:checked');
+      const kind = selectedKind ? selectedKind.value : 'every';
+      if (kind === 'daily_at') {
+        const dailyAt = $('#sched-daily').value;
+        if (!/^\d{2}:\d{2}$/.test(dailyAt)) {
+          setScheduleFormError('请选择 HH:MM 格式的每日执行时间');
+          $('#sched-daily').focus();
+          return;
+        }
+        body.daily_at = dailyAt;
+      } else {
+        const every = $('#sched-every').value.trim();
+        if (!every) {
+          setScheduleFormError('请填写执行间隔，例如 2h 或 30m');
+          $('#sched-every').focus();
+          return;
+        }
+        body.every = every;
+      }
+
+      schedulesCreating = true;
+      updateScheduleContext();
+      try {
+        const response = await fetch('/api/schedules', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+        if (!response.ok) throw new Error(await responseError(response, '创建采集计划失败'));
+        toast('采集计划已创建');
+        await loadSchedules();
+      } catch (e) {
+        const message = e.message || '创建采集计划失败';
+        setScheduleFormError(message);
+        toast('创建失败：' + message);
+      } finally {
+        schedulesCreating = false;
+        updateScheduleContext();
+      }
+    }
+
+    function scheduleTargetText(schedule) {
+      const siteLabel = SITE_NAMES[schedule.site] || schedule.site || '未知站点';
+      const category = schedule.category ? '品种「' + schedule.category + '」' : '默认品种';
+      const province = schedule.all_provinces
+        ? '全部省份'
+        : (schedule.province || '全国');
+      return siteLabel + ' · ' + category + ' · ' + province;
+    }
+
+    function scheduleTimingText(schedule) {
+      const parts = [];
+      if (schedule.every) parts.push('每 ' + schedule.every);
+      if (schedule.daily_at) parts.push('每日 ' + schedule.daily_at + '（服务器本地时间）');
+      return parts.length ? parts.join(' / ') : '—';
+    }
+
+    function isZeroTime(value) {
+      return zeroTimePattern.test(value);
+    }
+
+    function appendRunTime(parent, label, value) {
+      const item = element('span');
+      item.append(document.createTextNode(label + '：'));
+      const raw = value == null ? '' : String(value);
+      if (!raw || isZeroTime(raw)) {
+        item.append(document.createTextNode('—'));
+      } else {
+        const time = element('time', '', raw);
+        time.dateTime = raw;
+        item.append(time);
+      }
+      parent.append(item);
+    }
+
+    function clearScheduleListError() {
+      scheduleErrorBox.hidden = true;
+      scheduleErrorMessage.textContent = '';
+      schedulesErrorRetry = null;
+    }
+
+    function showScheduleListError(message, retry) {
+      scheduleErrorMessage.textContent = message;
+      scheduleErrorBox.hidden = false;
+      schedulesErrorRetry = retry;
+    }
+
+    function renderSchedules() {
+      scheduleList.replaceChildren();
+      $('#schedules-refresh').disabled = schedulesLoading;
+      if (schedulesLoading && !schedules.length) {
+        $('#sched-count').textContent = '读取中…';
+      } else if (!scheduleErrorBox.hidden && !schedules.length) {
+        $('#sched-count').textContent = '读取失败';
+      } else {
+        $('#sched-count').textContent = '共 ' + schedules.length + ' 条';
+      }
+
+      let stateText = '';
+      if (schedulesLoading) {
+        stateText = schedules.length ? '正在刷新计划…' : '正在加载计划…';
+      } else if (!schedules.length && scheduleErrorBox.hidden) {
+        stateText = '暂无采集计划';
+      }
+      scheduleState.textContent = stateText;
+
+      for (const schedule of schedules) {
+        const busy = schedulesBusy.has(schedule.id);
+        const paused = Boolean(schedule.paused);
+        const item = element('li', 'schedule-item');
+        const info = element('div', 'schedule-info');
+        const top = element('div', 'schedule-top');
+        const title = element('span', 'schedule-title', scheduleTargetText(schedule));
+        const state = element(
+          'span',
+          'schedule-state ' + (paused ? 'paused' : 'active'),
+          paused ? '已暂停' : '运行中'
+        );
+        top.append(title, state);
+
+        const meta = element('div', 'schedule-meta');
+        meta.append(element('span', '', '周期：' + scheduleTimingText(schedule)));
+        appendRunTime(meta, '下次运行', schedule.next_run);
+        appendRunTime(meta, '上次运行', schedule.last_run);
+        info.append(top, meta);
+
+        const actions = element('div', 'schedule-actions');
+        const toggle = element(
+          'button',
+          'secondary-btn',
+          busy ? '处理中…' : (paused ? '恢复' : '暂停')
+        );
+        toggle.type = 'button';
+        toggle.disabled = busy;
+        toggle.setAttribute('aria-label', (paused ? '恢复' : '暂停') + '计划：' + scheduleTargetText(schedule));
+        const nextPaused = !paused;
+        toggle.onclick = () => mutateSchedule(
+          schedule,
+          'PATCH',
+          { paused: nextPaused },
+          nextPaused ? '计划已暂停' : '计划已恢复',
+          nextPaused ? '暂停' : '恢复'
+        );
+
+        const remove = element('button', 'danger-btn', '删除');
+        remove.type = 'button';
+        remove.disabled = busy;
+        remove.setAttribute('aria-label', '删除计划：' + scheduleTargetText(schedule));
+        remove.onclick = () => mutateSchedule(
+          schedule,
+          'DELETE',
+          null,
+          '计划已删除',
+          '删除'
+        );
+        actions.append(toggle, remove);
+        item.append(info, actions);
+        scheduleList.append(item);
+      }
+    }
+
+    async function loadSchedules() {
+      schedulesRequest?.abort();
+      const controller = new AbortController();
+      schedulesRequest = controller;
+      schedulesLoading = true;
+      clearScheduleListError();
+      renderSchedules();
+      try {
+        const response = await fetch('/api/schedules', {
+          signal: controller.signal,
+          cache: 'no-store',
+        });
+        if (!response.ok) throw new Error(await responseError(response, '计划加载失败'));
+        const payload = await response.json();
+        if (controller.signal.aborted) return;
+        schedules = Array.isArray(payload.schedules) ? payload.schedules : [];
+      } catch (e) {
+        if (e.name === 'AbortError' || controller.signal.aborted) return;
+        showScheduleListError('计划加载失败：' + (e.message || '未知错误'), loadSchedules);
+      } finally {
+        if (!controller.signal.aborted) {
+          schedulesLoading = false;
+          renderSchedules();
+        }
+      }
+    }
+
+    async function mutateSchedule(schedule, method, body, successMessage, actionLabel) {
+      const id = schedule.id;
+      if (schedulesBusy.has(id)) return;
+      schedulesRequest?.abort();
+      schedulesLoading = false;
+      schedulesBusy.add(id);
+      clearScheduleListError();
+      renderSchedules();
+
+      const retry = () => mutateSchedule(schedule, method, body, successMessage, actionLabel);
+      try {
+        const options = { method };
+        if (method === 'PATCH') {
+          options.headers = { 'Content-Type': 'application/json' };
+          options.body = JSON.stringify(body);
+        }
+        const response = await fetch('/api/schedules/' + encodeURIComponent(String(id)), options);
+        if (!response.ok) throw new Error(await responseError(response, actionLabel + '失败'));
+        schedulesBusy.delete(id);
+        toast(successMessage);
+        await loadSchedules();
+      } catch (e) {
+        schedulesBusy.delete(id);
+        const message = actionLabel + '失败：' + (e.message || '未知错误');
+        showScheduleListError(message, retry);
+        toast(message);
+        renderSchedules();
+      } finally {
+        schedulesBusy.delete(id);
+        renderSchedules();
+      }
+    }
+
+    $('#schedule-form').addEventListener('submit', createSchedule);
+    document.querySelectorAll('input[name="sched-kind"]').forEach(radio => {
+      radio.addEventListener('change', () => {
+        setScheduleFormError('');
+        updateTimingControls();
+      });
+    });
+    $('#schedules-refresh').onclick = loadSchedules;
+    $('#schedules-retry').onclick = () => {
+      const retry = schedulesErrorRetry;
+      clearScheduleListError();
+      renderSchedules();
+      if (retry) retry();
+    };
+
+    $('#refresh-btn').onclick = () => {
+      loadStatus();
+      loadResults(false);
+      loadSchedules();
+    };
+
+    updateTimingControls();
+    updateScheduleContext();
     loadSites();
     loadStatus();
     loadResults();
+    loadSchedules();
     // 不常驻轮询：仅隔天自动刷新一次兜底（页面长期开着时），平时用「刷新」按钮手动查
-    setInterval(() => { loadStatus(); loadResults(); }, 24 * 3600 * 1000);
+    setInterval(() => { loadStatus(); loadResults(false); loadSchedules(); }, 24 * 3600 * 1000);
   </script>
 </body>
 </html>

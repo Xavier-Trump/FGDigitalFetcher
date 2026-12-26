@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -38,6 +39,8 @@ type Scheduler struct {
 	maxConcurrency int
 	resultTTL      time.Duration
 
+	workers     sync.WaitGroup
+	metrics     taskMetrics
 	mu          sync.Mutex
 	activeURLs  map[string]bool
 	lastPollAt  time.Time
@@ -59,14 +62,24 @@ func NewScheduler(st store.Store, exec executor, limiter *middleware.RateLimiter
 
 // Run 启动调度循环，直到 ctx 被取消。
 func (s *Scheduler) Run(ctx context.Context) error {
-	// 上次进程中断可能残留 running 任务，重置回 pending 重新执行
-	s.recoverStaleRunning(ctx)
-
-	sem := make(chan struct{}, s.maxConcurrency)
-	s.poll(ctx, sem) // 先跑一轮，不用等第一个 tick
-
+	defer s.workers.Wait()
 	ticker := time.NewTicker(s.pollInterval)
 	defer ticker.Stop()
+	// 恢复成功后才开始认领任务，避免恢复重试误伤新启动的 worker。
+	for {
+		err := s.store.RecoverRunning(ctx)
+		if err == nil {
+			break
+		}
+		s.setPollErr(err)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ticker.C:
+		}
+	}
+	sem := make(chan struct{}, s.maxConcurrency)
+	s.poll(ctx, sem)
 	for {
 		select {
 		case <-ctx.Done():
@@ -79,18 +92,23 @@ func (s *Scheduler) Run(ctx context.Context) error {
 
 // poll 拉取一批 pending 任务并派发到 worker。
 func (s *Scheduler) poll(ctx context.Context, sem chan struct{}) {
+	dispatchErr := s.store.DispatchDue(ctx, time.Now())
 	tasks, err := s.store.ListTasks(ctx, model.TaskPending, s.maxConcurrency)
 	if err != nil {
 		s.setPollErr(err)
 		return
 	}
-	s.setPollOK()
+	if dispatchErr != nil {
+		s.setPollErr(dispatchErr)
+	} else {
+		s.setPollOK()
+	}
 
 	for _, t := range tasks {
-		// 先占并发槽位（满了就阻塞），再认领任务，避免「标记 running 却没在跑」
+		// 没有空位时留到下轮认领，保持计划轮询独立于抓取耗时。
 		select {
 		case sem <- struct{}{}:
-		case <-ctx.Done():
+		default:
 			return
 		}
 
@@ -99,14 +117,19 @@ func (s *Scheduler) poll(ctx context.Context, sem chan struct{}) {
 			<-sem
 			continue
 		}
-		if err := s.store.UpdateTaskStatus(ctx, t.ID, model.TaskRunning, 0, ""); err != nil {
+		claimed, err := s.store.ClaimTask(ctx, t.ID)
+		if err != nil || !claimed {
 			s.releaseURL(t.URL)
 			<-sem
-			s.setPollErr(err)
+			if err != nil {
+				s.setPollErr(err)
+			}
 			continue
 		}
 
+		s.workers.Add(1)
 		go func(t *model.Task) {
+			defer s.workers.Done()
 			defer func() { <-sem }()
 			defer s.releaseURL(t.URL)
 			s.execute(ctx, t)
@@ -114,55 +137,81 @@ func (s *Scheduler) poll(ctx context.Context, sem chan struct{}) {
 	}
 }
 
-// execute 让缓存命中与新抓取共用同一条结果关联和状态回写路径。
-func (s *Scheduler) execute(ctx context.Context, t *model.Task) {
-	err := s.ensureResult(ctx, t)
-	var resultID int64
-	if err == nil {
-		resultID, err = s.store.GetResultIDByURL(ctx, t.URL)
-		if err == nil && resultID == 0 {
-			err = errors.New("result not found after scrape")
-		}
-	}
-	if err != nil {
-		err = s.store.UpdateTaskStatus(ctx, t.ID, model.TaskFailed, 0, err.Error())
-	} else {
-		err = s.store.UpdateTaskStatus(ctx, t.ID, model.TaskDone, resultID, "")
-	}
-	if err != nil {
-		s.setPollErr(err)
-	}
+type taskMetrics struct {
+	Fetched uint64 `json:"fetched"`
+	Cached  uint64 `json:"cached"`
+	Failed  uint64 `json:"failed"`
 }
 
-func (s *Scheduler) ensureResult(ctx context.Context, t *model.Task) error {
-	recent, err := s.store.IsDuplicate(ctx, t.URL, s.resultTTL)
-	if err != nil {
-		return err
-	}
-	if recent {
-		cached, err := s.store.GetResultByURL(ctx, t.URL)
-		if err != nil {
-			return err
-		}
-		if validateResult(cached, t.Fields) == nil {
-			return nil
-		}
-	}
+func (s *Scheduler) totals() taskMetrics {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.metrics
+}
 
+func (s *Scheduler) execute(ctx context.Context, t *model.Task) {
+	started := time.Now()
+	cached, err := s.runTask(ctx, t)
+	if err != nil {
+		// 退出时保留 running，启动后恢复。
+		if ctx.Err() != nil {
+			return
+		}
+		if updateErr := s.store.UpdateTaskStatus(ctx, t.ID, model.TaskFailed, 0, err.Error()); updateErr != nil {
+			s.setPollErr(updateErr)
+			return
+		}
+	}
+	s.mu.Lock()
+	switch {
+	case err != nil:
+		s.metrics.Failed++
+	case cached:
+		s.metrics.Cached++
+	default:
+		s.metrics.Fetched++
+	}
+	s.mu.Unlock()
+	slog.Info("task finished", "task_id", t.ID, "schedule_id", t.ScheduleID, "cached", cached, "failed", err != nil, "duration", time.Since(started))
+}
+
+// 周期任务每轮都采样；手动任务只有缓存覆盖全部请求字段时才复用。
+func (s *Scheduler) runTask(ctx context.Context, t *model.Task) (bool, error) {
+	if t.ScheduleID == 0 {
+		id, err := s.cachedResultID(ctx, t)
+		if err != nil {
+			return false, err
+		}
+		if id != 0 {
+			return true, s.store.UpdateTaskStatus(ctx, t.ID, model.TaskDone, id, "")
+		}
+	}
 	if err := s.limiter.Wait(ctx, t.URL); err != nil {
-		return err
+		return false, err
 	}
 	result, err := s.exec.Execute(ctx, t.URL, t.Fields)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if err := validateResult(result, t.Fields); err != nil {
-		return err
+		return false, err
 	}
-	if err := s.store.SaveResult(ctx, result); err != nil {
-		return fmt.Errorf("save result: %w", err)
+	if _, err := s.store.CommitResult(ctx, t.ID, result); err != nil {
+		return false, fmt.Errorf("save result: %w", err)
 	}
-	return nil
+	return false, nil
+}
+
+func (s *Scheduler) cachedResultID(ctx context.Context, t *model.Task) (int64, error) {
+	recent, err := s.store.IsDuplicate(ctx, t.URL, s.resultTTL)
+	if err != nil || !recent {
+		return 0, err
+	}
+	cached, err := s.store.GetResultByURL(ctx, t.URL)
+	if err != nil || validateResult(cached, t.Fields) != nil {
+		return 0, err
+	}
+	return s.store.GetResultIDByURL(ctx, t.URL)
 }
 
 func validateResult(result *model.ScrapeResult, fields []string) error {
@@ -181,17 +230,6 @@ func validateResult(result *model.ScrapeResult, fields []string) error {
 		}
 	}
 	return nil
-}
-
-// recoverStaleRunning 把中断残留的 running 任务重置为 pending。
-func (s *Scheduler) recoverStaleRunning(ctx context.Context) {
-	running, err := s.store.ListTasks(ctx, model.TaskRunning, 10000)
-	if err != nil {
-		return
-	}
-	for _, t := range running {
-		s.store.UpdateTaskStatus(ctx, t.ID, model.TaskPending, 0, "")
-	}
 }
 
 func (s *Scheduler) setPollErr(err error) {

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/Xavier-Trump/FGDigitalFetcher/internal/crawler/extractor"
 	"github.com/Xavier-Trump/FGDigitalFetcher/internal/model"
@@ -31,9 +32,15 @@ func (a *API) Routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/crawl", a.handleCrawl)
 	mux.HandleFunc("POST /api/tasks", a.handleSubmitTask)
+	mux.HandleFunc("POST /api/tasks/{id}/retry", a.handleRetryTask)
 	mux.HandleFunc("GET /api/tasks", a.handleListTasks)
 	mux.HandleFunc("GET /api/tasks/{id}", a.handleGetTask)
 	mux.HandleFunc("GET /api/results", a.handleListResults)
+	mux.HandleFunc("GET /api/history", a.handleListHistory)
+	mux.HandleFunc("GET /api/schedules", a.handleListSchedules)
+	mux.HandleFunc("POST /api/schedules", a.handleCreateSchedule)
+	mux.HandleFunc("PATCH /api/schedules/{id}", a.handleUpdateSchedule)
+	mux.HandleFunc("DELETE /api/schedules/{id}", a.handleDeleteSchedule)
 	mux.HandleFunc("GET /api/status", a.handleStatus)
 	mux.HandleFunc("GET /api/sites", a.handleListSites)
 	mux.HandleFunc("GET /{$}", a.handleDashboard)
@@ -133,6 +140,32 @@ func (a *API) handleSubmitTask(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusAccepted, map[string]any{"task_id": id})
 }
 
+func (a *API) handleRetryTask(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		writeError(w, http.StatusBadRequest, "invalid task id")
+		return
+	}
+	ok, err := a.store.RetryTask(r.Context(), id)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if !ok {
+		t, err := a.store.GetTask(r.Context(), id)
+		switch {
+		case err != nil:
+			writeError(w, http.StatusInternalServerError, err.Error())
+		case t == nil:
+			writeError(w, http.StatusNotFound, "task not found")
+		default:
+			writeError(w, http.StatusConflict, "only failed tasks can be retried")
+		}
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]int64{"task_id": id})
+}
+
 // handleListTasks 按状态列出任务，默认 pending。
 func (a *API) handleListTasks(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
@@ -205,10 +238,59 @@ func (a *API) handleListResults(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"count": len(results), "results": results})
 }
 
+// handleListHistory 按需筛选并分页返回成功抓取历史。
+// from 为闭区间下界，until 为开区间上界，两者均使用 RFC3339。
+func (a *API) handleListHistory(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+
+	var from, until time.Time
+	var err error
+	if raw := q.Get("from"); raw != "" {
+		from, err = model.ParseCaptureTime(raw)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid from: "+err.Error())
+			return
+		}
+	}
+	if raw := q.Get("until"); raw != "" {
+		until, err = model.ParseCaptureTime(raw)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid until: "+err.Error())
+			return
+		}
+	}
+	if !from.IsZero() && !until.IsZero() && !from.Before(until) {
+		writeError(w, http.StatusBadRequest, "from must be before until")
+		return
+	}
+
+	offset, ok := parseNonNegativeInt(q.Get("offset"), 0)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "offset must be a non-negative integer")
+		return
+	}
+	limit, ok := parsePositiveInt(q.Get("limit"), 20)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "limit must be a positive integer")
+		return
+	}
+
+	results, err := a.store.ListHistory(r.Context(), q.Get("url"), from, until, offset, limit)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if results == nil {
+		results = []*model.ScrapeResult{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"count": len(results), "results": results})
+}
+
 // handleStatus 返回服务运行状态。
 func (a *API) handleStatus(w http.ResponseWriter, r *http.Request) {
 	at, errMsg := a.sched.LastPoll()
 	writeJSON(w, http.StatusOK, map[string]any{
+		"totals":          a.sched.totals(),
 		"active_tasks":    a.sched.ActiveCount(),
 		"last_poll_at":    at,
 		"last_poll_error": errMsg,
@@ -234,4 +316,26 @@ func parseIntDefault(s string, def int) int {
 		return def
 	}
 	return n
+}
+
+func parseNonNegativeInt(s string, def int) (int, bool) {
+	if s == "" {
+		return def, true
+	}
+	n, err := strconv.Atoi(s)
+	if err != nil || n < 0 {
+		return 0, false
+	}
+	return n, true
+}
+
+func parsePositiveInt(s string, def int) (int, bool) {
+	if s == "" {
+		return def, true
+	}
+	n, err := strconv.Atoi(s)
+	if err != nil || n <= 0 {
+		return 0, false
+	}
+	return n, true
 }

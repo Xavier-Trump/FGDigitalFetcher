@@ -18,15 +18,16 @@ const (
 // 任务由 HTTP API 提交（或由 CrawlRequest 展开而来），
 // 落在 store 的 tasks 表中，由 Scheduler 轮询执行。
 type Task struct {
-	ID        int64      `json:"id"`                  // 自增主键
-	URL       string     `json:"url"`                 // 目标 URL
-	Fields    []string   `json:"fields"`              // 语义字段名列表，如 ["price_list", "avg_price"]
-	Status    TaskStatus `json:"status"`              // 当前状态
-	Priority  int        `json:"priority"`            // 优先级，越大越先执行
-	ResultID  int64      `json:"result_id"`           // 成功后关联的 scrape_results.id
-	ErrorMsg  string     `json:"error_msg,omitempty"` // 失败原因
-	CreatedAt time.Time  `json:"created_at"`
-	UpdatedAt time.Time  `json:"updated_at"`
+	ScheduleID int64      `json:"schedule_id,omitempty"` // 周期任务的来源计划，手动任务为 0
+	ID         int64      `json:"id"`                    // 自增主键
+	URL        string     `json:"url"`                   // 目标 URL
+	Fields     []string   `json:"fields"`                // 语义字段名列表，如 ["price_list", "avg_price"]
+	Status     TaskStatus `json:"status"`                // 当前状态
+	Priority   int        `json:"priority"`              // 优先级，越大越先执行
+	ResultID   int64      `json:"result_id"`             // 成功后关联的 scrape_results.id
+	ErrorMsg   string     `json:"error_msg,omitempty"`   // 失败原因
+	CreatedAt  time.Time  `json:"created_at"`
+	UpdatedAt  time.Time  `json:"updated_at"`
 }
 
 // CrawlRequest 是 HTTP API 提交的语义化抓取请求。

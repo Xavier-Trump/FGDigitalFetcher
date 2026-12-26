@@ -34,6 +34,37 @@ CREATE TABLE IF NOT EXISTS tasks (
 
 CREATE INDEX IF NOT EXISTS idx_tasks_status  ON tasks(status);
 CREATE INDEX IF NOT EXISTS idx_tasks_created ON tasks(created_at);
+
+CREATE TABLE IF NOT EXISTS result_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    url TEXT NOT NULL,
+    captured_ns INTEGER NOT NULL,
+    fields_json TEXT NOT NULL,
+    meta_json TEXT NOT NULL,
+    errors_json TEXT NOT NULL,
+    task_id INTEGER UNIQUE
+);
+CREATE INDEX IF NOT EXISTS idx_history_time ON result_history(captured_ns, id);
+CREATE INDEX IF NOT EXISTS idx_history_url_time ON result_history(url, captured_ns, id);
+CREATE INDEX IF NOT EXISTS idx_history_url_id ON result_history(url, id);
+
+CREATE TABLE IF NOT EXISTS schedules (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    request_json TEXT NOT NULL,
+    every_interval TEXT NOT NULL,
+    daily_at TEXT NOT NULL,
+    paused INTEGER NOT NULL DEFAULT 0,
+    next_ns INTEGER NOT NULL,
+    last_ns INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_schedules_due ON schedules(paused, next_ns);
+
+CREATE TABLE IF NOT EXISTS scheduled_tasks (
+    task_id INTEGER PRIMARY KEY,
+    schedule_id INTEGER NOT NULL,
+    slot_ns INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_scheduled_tasks_plan ON scheduled_tasks(schedule_id);
 `
 
 // migrate 执行建表 SQL，幂等（IF NOT EXISTS）。
