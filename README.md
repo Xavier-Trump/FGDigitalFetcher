@@ -116,6 +116,8 @@ curl -X POST http://localhost:8081/api/tasks/42/retry
 
 `POST /api/tasks/{id}/retry` 仅允许重试 `failed` 任务，使用原任务 ID 重新入队并返回 `202` 与 `{"task_id":42}`；任务不存在返回 `404`，其他状态返回 `409`。`GET /api/status` 的 `totals` 提供进程启动以来的 `fetched`（实际抓取完成）、`cached`（TTL 缓存命中）与 `failed`（失败）任务计数；计数不持久化，重启后清零。
 
+每个 SQLite 库由一个 `fetcherd` 实例调度。启动时服务会将中断的 `running` 任务恢复为 `pending`。导出命令可以在采集期间只读访问同一库。
+
 定时计划使用扁平抓取请求，`every`（Go duration，至少 `1s`）与 `daily_at`（服务器本地时间 `HH:MM`）必须二选一。计划到期后拆成普通抓取任务；错过的多个时隙合并执行，已有未完成任务时跳过重叠执行。恢复时跳过暂停期间的时隙，暂停或删除计划只影响后续派发。
 
 ```bash

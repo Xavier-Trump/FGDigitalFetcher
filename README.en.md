@@ -116,6 +116,8 @@ curl -X POST http://localhost:8081/api/tasks/42/retry
 
 `POST /api/tasks/{id}/retry` accepts only `failed` tasks, requeues the original task ID, and returns `202` with `{"task_id":42}`. A missing task returns `404`; any other status returns `409`. `GET /api/status` includes process-lifetime `totals`: `fetched` (completed by a real fetch), `cached` (TTL cache hits), and `failed` (failed tasks). These counters are not persisted and reset when the process restarts.
 
+Run one `fetcherd` instance per SQLite database. On startup it returns interrupted `running` tasks to `pending`. The export command can read the same database while collection is active.
+
 Timed schedules take a flat crawl request plus exactly one trigger: `every` in Go duration format (at least `1s`) or `daily_at` as `HH:MM` on the server's local clock. Due schedules expand into ordinary tasks; multiple missed slots coalesce, overlapping runs are skipped while a task is unfinished, and resuming skips slots missed during the pause. Pausing or deleting a schedule only affects future dispatches.
 
 ```bash
