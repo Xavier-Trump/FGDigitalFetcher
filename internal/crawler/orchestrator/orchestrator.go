@@ -127,12 +127,15 @@ func (o *Orchestrator) executePage(ctx context.Context, url string, fields []str
 
 	result.Metadata.RetryCount = page.RetryCount
 
+	capturedAt := time.Now().UTC()
 	if archive, ok := ctx.Value(archiveKey{}).(pageArchive); ok {
-		if _, err := archive.Save(page, time.Now().UTC()); err != nil {
+		if _, err := archive.Save(page, capturedAt); err != nil {
 			return result, fmt.Errorf("archive page: %w", err)
 		}
 	}
-	return o.extract(ctx, ext, page, fields, result)
+	extractPage := *page
+	extractPage.CapturedAt = capturedAt
+	return o.extract(ctx, ext, &extractPage, fields, result)
 }
 
 type archiveKey struct{}
@@ -158,7 +161,9 @@ func (o *Orchestrator) Replay(ctx context.Context, page *model.Page, fields []st
 		return nil, ErrNoExtractor
 	}
 	result := &model.ScrapeResult{URL: page.URL, Timestamp: capturedAt, Metadata: model.ResultMeta{FetcherType: "archive"}}
-	return o.extract(ctx, ext, page, fields, result)
+	extractPage := *page
+	extractPage.CapturedAt = capturedAt
+	return o.extract(ctx, ext, &extractPage, fields, result)
 }
 
 func (o *Orchestrator) extract(ctx context.Context, ext extractor.Extractor, page *model.Page, fields []string, result *model.ScrapeResult) (*model.ScrapeResult, error) {

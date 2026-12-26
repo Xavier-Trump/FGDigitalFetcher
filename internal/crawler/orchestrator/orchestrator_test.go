@@ -2,6 +2,7 @@ package orchestrator
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -26,14 +27,27 @@ type mockExtractor struct {
 	rateLimit  time.Duration
 	fields     map[string]any
 	extractErr error
+	seenPage   *model.Page
 }
 
 func (m *mockExtractor) Match(rawURL string) bool             { return rawURL == m.matchURL }
 func (m *mockExtractor) FetcherType() extractor.FetcherType   { return m.fetchType }
 func (m *mockExtractor) RateLimit() time.Duration             { return m.rateLimit }
 func (m *mockExtractor) AuthProvider() extractor.AuthProvider { return nil }
-func (m *mockExtractor) Extract(_ *model.Page, _ []string) (map[string]any, error) {
+func (m *mockExtractor) Extract(page *model.Page, _ []string) (map[string]any, error) {
+	m.seenPage = page
 	return m.fields, m.extractErr
+}
+
+type recordingArchive struct {
+	page       *model.Page
+	capturedAt time.Time
+}
+
+func (a *recordingArchive) Save(page *model.Page, capturedAt time.Time) (string, error) {
+	a.page = page
+	a.capturedAt = capturedAt
+	return "", nil
 }
 
 // --- 测试辅助 ---
@@ -202,5 +216,77 @@ func TestExecuteExtractError(t *testing.T) {
 	}
 	if result.Errors[0].Code != "extract_error" {
 		t.Errorf("error code = %q, want extract_error", result.Errors[0].Code)
+	}
+}
+
+func TestExecutePassesArchiveTimeOnPageCopy(t *testing.T) {
+	server := newTestServer(t)
+	defer server.Close()
+	pageURL := server.URL + "/" + rand.Text()
+
+	ext := &mockExtractor{
+		matchURL:  pageURL,
+		fetchType: extractor.FetcherHTTP,
+		fields:    map[string]any{"title": "ok"},
+	}
+	extractor.Register(ext)
+	archive := &recordingArchive{}
+	orch := New(fetcher.NewHTTPFetcher(nil), nil, nil)
+
+	if _, err := orch.Execute(WithArchive(context.Background(), archive), pageURL, []string{"title"}); err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	if archive.page == nil {
+		t.Fatal("archive did not receive the fetched page")
+	}
+	if ext.seenPage == nil {
+		t.Fatal("extractor did not receive a page")
+	}
+	if ext.seenPage == archive.page {
+		t.Fatal("extractor received the archived page pointer, want a copy")
+	}
+	if !ext.seenPage.CapturedAt.Equal(archive.capturedAt) {
+		t.Errorf("extractor CapturedAt = %v, want archive time %v", ext.seenPage.CapturedAt, archive.capturedAt)
+	}
+	if !archive.page.CapturedAt.IsZero() {
+		t.Errorf("fetched page CapturedAt = %v, want zero", archive.page.CapturedAt)
+	}
+}
+
+func TestReplayPassesCaptureTimeOnPageCopy(t *testing.T) {
+	replayURL := "https://replay.example.test/" + rand.Text()
+	ext := &mockExtractor{
+		matchURL: replayURL,
+		fields:   map[string]any{"title": "archived"},
+	}
+	extractor.Register(ext)
+
+	capturedAt := time.Date(2024, 2, 29, 16, 30, 0, 0, time.UTC)
+	originalCapturedAt := time.Date(2000, 1, 2, 3, 4, 5, 0, time.UTC)
+	page := &model.Page{
+		URL:        replayURL,
+		RawHTML:    "<html></html>",
+		CapturedAt: originalCapturedAt,
+	}
+	orch := New(nil, nil, nil)
+
+	result, err := orch.Replay(context.Background(), page, []string{"title"}, capturedAt)
+	if err != nil {
+		t.Fatalf("Replay: %v", err)
+	}
+	if ext.seenPage == nil {
+		t.Fatal("extractor did not receive a page")
+	}
+	if ext.seenPage == page {
+		t.Fatal("extractor received the replay page pointer, want a copy")
+	}
+	if !ext.seenPage.CapturedAt.Equal(capturedAt) {
+		t.Errorf("extractor CapturedAt = %v, want replay time %v", ext.seenPage.CapturedAt, capturedAt)
+	}
+	if !page.CapturedAt.Equal(originalCapturedAt) {
+		t.Errorf("replay page CapturedAt = %v, want unchanged %v", page.CapturedAt, originalCapturedAt)
+	}
+	if !result.Timestamp.Equal(capturedAt) {
+		t.Errorf("result timestamp = %v, want %v", result.Timestamp, capturedAt)
 	}
 }

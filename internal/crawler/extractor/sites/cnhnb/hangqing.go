@@ -98,7 +98,7 @@ func (e *CnhnbHangqingExtractor) Extract(page *model.Page, fields []string) (map
 		case "price_list":
 			result["price_list"] = buildPriceList(r.Market.List)
 		case "date":
-			result["date"] = extractDate(r.Market.List)
+			result["date"] = extractDateAt(r.Market.List, page.CapturedAt.Local())
 		case "category":
 			result["category"] = extractCategoryName(r.Market.List)
 		case "avg_price":
@@ -554,12 +554,9 @@ const cnhnbDateLayout = "2006-01-02"
 
 var cnhnbMarketLocation = time.FixedZone("CST", 8*60*60)
 
-// extractDate 优先取行情记录携带的来源日期，缺失或不合法时回退到当前日期。
-func extractDate(list []cnhnbMarketItem) string {
-	return extractDateAt(list, time.Now())
-}
-
-func extractDateAt(list []cnhnbMarketItem, now time.Time) string {
+// extractDateAt 优先取行情记录携带的来源日期；缺失或不合法时使用传入时刻的时区，
+// 仅在时刻为零时回退到当前时间。
+func extractDateAt(list []cnhnbMarketItem, capturedAt time.Time) string {
 	if len(list) == 0 {
 		return ""
 	}
@@ -568,7 +565,10 @@ func extractDateAt(list []cnhnbMarketItem, now time.Time) string {
 			return date
 		}
 	}
-	return now.Format(cnhnbDateLayout)
+	if capturedAt.IsZero() {
+		capturedAt = time.Now()
+	}
+	return capturedAt.Format(cnhnbDateLayout)
 }
 
 // marketDateFromCollectDate 解析行情记录中的 13 位 Unix 毫秒时间戳。

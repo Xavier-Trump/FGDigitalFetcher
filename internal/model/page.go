@@ -4,7 +4,10 @@
 // 是模块间通信的"通用语言"，不隶属于任何一个子包。
 package model
 
-import "net/http"
+import (
+	"net/http"
+	"time"
+)
 
 // Page 是 Fetcher 抓取完成后返回的统一数据容器。
 //
@@ -19,6 +22,7 @@ import "net/http"
 //   - Headers: 响应头，用于调试和元信息提取
 //   - Cookies: 服务端下发的 Cookie，认证流程中需要回传
 //   - ContentType: Content-Type 响应头，用于判断走 HTML 还是 JSON 解析
+//   - CapturedAt: 页面归档时刻，仅供本地提取使用，不写入页面 JSON
 type Page struct {
 	URL         string
 	StatusCode  int
@@ -27,4 +31,5 @@ type Page struct {
 	Cookies     []*http.Cookie
 	ContentType string
 	RetryCount  int
+	CapturedAt  time.Time `json:"-"`
 }
