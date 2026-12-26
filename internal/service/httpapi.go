@@ -314,6 +314,7 @@ func (a *API) handleStatus(w http.ResponseWriter, r *http.Request) {
 	at, errMsg := a.sched.LastPoll()
 	writeJSON(w, http.StatusOK, map[string]any{
 		"totals":          a.sched.totals(),
+		"site_health":     a.sched.siteHealth(),
 		"active_tasks":    a.sched.ActiveCount(),
 		"last_poll_at":    at,
 		"last_poll_error": errMsg,

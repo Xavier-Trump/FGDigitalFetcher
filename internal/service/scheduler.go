@@ -42,6 +42,8 @@ type Scheduler struct {
 
 	workers     sync.WaitGroup
 	metrics     taskMetrics
+	health      map[string]*siteHealth
+	baselines   map[series]baseline
 	mu          sync.Mutex
 	activeURLs  map[string]bool
 	lastPollAt  time.Time
@@ -58,6 +60,8 @@ func NewScheduler(st store.Store, exec executor, limiter *middleware.RateLimiter
 		maxConcurrency: cfg.MaxConcurrency,
 		resultTTL:      cfg.ResultTTL,
 		activeURLs:     make(map[string]bool),
+		health:         make(map[string]*siteHealth),
+		baselines:      make(map[series]baseline),
 	}
 }
 
@@ -152,7 +156,7 @@ func (s *Scheduler) totals() taskMetrics {
 
 func (s *Scheduler) execute(ctx context.Context, t *model.Task) {
 	started := time.Now()
-	cached, err := s.runTask(ctx, t)
+	result, cached, err := s.runTask(ctx, t)
 	if err != nil {
 		// 退出时保留 running，启动后恢复。
 		if ctx.Err() != nil {
@@ -164,6 +168,9 @@ func (s *Scheduler) execute(ctx context.Context, t *model.Task) {
 		}
 	}
 	s.mu.Lock()
+	if !cached {
+		s.observe(t, result, err, time.Since(started))
+	}
 	switch {
 	case err != nil:
 		s.metrics.Failed++
@@ -177,18 +184,18 @@ func (s *Scheduler) execute(ctx context.Context, t *model.Task) {
 }
 
 // 周期任务每轮都采样；手动任务只有缓存覆盖全部请求字段时才复用。
-func (s *Scheduler) runTask(ctx context.Context, t *model.Task) (bool, error) {
+func (s *Scheduler) runTask(ctx context.Context, t *model.Task) (*model.ScrapeResult, bool, error) {
 	if t.ScheduleID == 0 && !t.Traversal.Enabled() {
 		id, err := s.cachedResultID(ctx, t)
 		if err != nil {
-			return false, err
+			return nil, false, err
 		}
 		if id != 0 {
-			return true, s.store.UpdateTaskStatus(ctx, t.ID, model.TaskDone, id, "")
+			return nil, true, s.store.UpdateTaskStatus(ctx, t.ID, model.TaskDone, id, "")
 		}
 	}
 	if err := s.limiter.Wait(ctx, t.URL); err != nil {
-		return false, err
+		return nil, false, err
 	}
 	if t.Traversal.Enabled() {
 		ctx = orchestrator.WithTraversal(ctx, t.Traversal)
@@ -197,15 +204,15 @@ func (s *Scheduler) runTask(ctx context.Context, t *model.Task) (bool, error) {
 	}
 	result, err := s.exec.Execute(ctx, t.URL, t.Fields)
 	if err != nil {
-		return false, err
+		return nil, false, err
 	}
 	if err := validateResult(result, t.Fields); err != nil {
-		return false, err
+		return result, false, err
 	}
 	if _, err := s.store.CommitResult(ctx, t.ID, result); err != nil {
-		return false, fmt.Errorf("save result: %w", err)
+		return result, false, fmt.Errorf("save result: %w", err)
 	}
-	return false, nil
+	return result, false, nil
 }
 
 func (s *Scheduler) cachedResultID(ctx context.Context, t *model.Task) (int64, error) {
