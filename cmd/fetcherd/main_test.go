@@ -16,6 +16,8 @@ import (
 const fullConfigYAML = `
 server:
   port: 9090
+  max_retries: 3
+  retry_base_delay: 750ms
 scheduler:
   poll_interval: 11s
   max_concurrency: 9
@@ -34,7 +36,11 @@ func TestLoadConfig(t *testing.T) {
 
 	defaults := config.Default()
 	yamlCfg := config.Config{
-		Server: config.ServerConfig{Port: 9090},
+		Server: config.ServerConfig{
+			Port:           9090,
+			MaxRetries:     3,
+			RetryBaseDelay: 750 * time.Millisecond,
+		},
 		Scheduler: config.SchedulerConfig{
 			PollInterval:   11 * time.Second,
 			MaxConcurrency: 9,
@@ -45,7 +51,11 @@ func TestLoadConfig(t *testing.T) {
 		Browser: defaults.Browser,
 	}
 	cliCfg := config.Config{
-		Server: config.ServerConfig{Port: 7070},
+		Server: config.ServerConfig{
+			Port:           7070,
+			MaxRetries:     3,
+			RetryBaseDelay: 750 * time.Millisecond,
+		},
 		Scheduler: config.SchedulerConfig{
 			PollInterval:   90 * time.Second,
 			MaxConcurrency: 2,
@@ -55,8 +65,15 @@ func TestLoadConfig(t *testing.T) {
 		Store:   config.StoreConfig{Path: "from-flag.db"},
 		Browser: defaults.Browser,
 	}
+	cliDefaultRetryCfg := cliCfg
+	cliDefaultRetryCfg.Server.MaxRetries = defaults.Server.MaxRetries
+	cliDefaultRetryCfg.Server.RetryBaseDelay = defaults.Server.RetryBaseDelay
 	partialCfg := config.Config{
-		Server:    config.ServerConfig{Port: 7070},
+		Server: config.ServerConfig{
+			Port:           7070,
+			MaxRetries:     defaults.Server.MaxRetries,
+			RetryBaseDelay: defaults.Server.RetryBaseDelay,
+		},
 		Scheduler: defaults.Scheduler,
 		Store:     defaults.Store,
 		Browser:   defaults.Browser,
@@ -91,7 +108,7 @@ func TestLoadConfig(t *testing.T) {
 		{"YAML values for omitted flags", []string{"--config", fullPath}, yamlCfg},
 		{"explicit flags override YAML", append([]string{"--config", fullPath}, customFlags...), cliCfg},
 		{"no YAML uses defaults", nil, defaults},
-		{"no YAML uses explicit flags", customFlags, cliCfg},
+		{"no YAML uses explicit flags", customFlags, cliDefaultRetryCfg},
 		{"partial YAML keeps defaults", []string{"--config", partialPath}, partialCfg},
 		{"port explicit default", []string{"--config", fullPath, "--port", fmt.Sprint(defaults.Server.Port)}, portDefault},
 		{"poll interval explicit default", []string{"--config", fullPath, "--poll-interval", defaults.Scheduler.PollInterval.String()}, pollDefault},
@@ -123,6 +140,10 @@ func TestLoadConfigErrors(t *testing.T) {
 		{"missing YAML", []string{"--config", filepath.Join(t.TempDir(), "missing.yaml")}, nil},
 		{"invalid duration", []string{"--result-ttl", "tomorrow"}, nil},
 		{"invalid port", []string{"--port", "8080x"}, nil},
+		{"negative poll interval", []string{"--poll-interval", "-1s"}, nil},
+		{"zero poll interval", []string{"--poll-interval", "0s"}, nil},
+		{"zero concurrency", []string{"--concurrency", "0"}, nil},
+		{"negative concurrency", []string{"--concurrency", "-1"}, nil},
 		{"help", []string{"--help"}, flag.ErrHelp},
 	}
 
@@ -139,6 +160,26 @@ func TestLoadConfigErrors(t *testing.T) {
 				t.Fatal("loadConfig succeeded, want error")
 			}
 		})
+	}
+}
+
+func TestLoadConfigFlagsOverrideInvalidYAML(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "invalid-scheduler.yaml")
+	writeYAML(t, path, "scheduler:\n  poll_interval: 0s\n  max_concurrency: 0\n")
+
+	got, err := parseConfig(
+		"--config", path,
+		"--poll-interval", "1s",
+		"--concurrency", "2",
+	)
+	if err != nil {
+		t.Fatalf("loadConfig: %v", err)
+	}
+	if got.Scheduler.PollInterval != time.Second {
+		t.Errorf("poll_interval = %v, want 1s", got.Scheduler.PollInterval)
+	}
+	if got.Scheduler.MaxConcurrency != 2 {
+		t.Errorf("max_concurrency = %d, want 2", got.Scheduler.MaxConcurrency)
 	}
 }
 

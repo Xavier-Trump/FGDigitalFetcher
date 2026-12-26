@@ -4,6 +4,8 @@
 
 server:
   port: 8080                # HTTP 监听端口
+  max_retries: 2            # HTTP 抓取失败后的最大重试次数，0 表示关闭
+  retry_base_delay: 2s      # HTTP 重试指数退避的起始延迟
 
 scheduler:
   poll_interval: 5s         # 轮询 pending 任务的间隔

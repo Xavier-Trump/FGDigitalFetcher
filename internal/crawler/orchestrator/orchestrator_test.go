@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -95,17 +96,71 @@ func TestExecuteHappyPath(t *testing.T) {
 	}
 }
 
-// TestExecuteNoExtractor 验证没有匹配 Extractor 时返回 ErrNoExtractor。
+// TestExecuteRetriesAndRecordsCompletion 验证重试次数和完成时间写回结果。
+func TestExecuteRetriesAndRecordsCompletion(t *testing.T) {
+	var calls atomic.Int32
+	responded := make(chan time.Time, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if calls.Add(1) == 1 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		responded <- time.Now()
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write([]byte("<html><body>ok</body></html>"))
+	}))
+	defer server.Close()
+
+	ext := &mockExtractor{
+		matchURL:  server.URL,
+		fetchType: extractor.FetcherHTTP,
+		fields:    map[string]any{"title": "ok"},
+	}
+	extractor.Register(ext)
+
+	httpFetcher := fetcher.NewHTTPFetcher(nil)
+	httpFetcher.SetRetryPolicy(1, 0)
+	orch := New(httpFetcher, nil, nil)
+	result, err := orch.Execute(context.Background(), server.URL, []string{"title"})
+	if err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	if got := calls.Load(); got != 2 {
+		t.Errorf("request count = %d, want 2", got)
+	}
+	if result.Metadata.RetryCount != 1 {
+		t.Errorf("retry count = %d, want 1", result.Metadata.RetryCount)
+	}
+
+	secondResponseAt := <-responded
+	if result.Timestamp.IsZero() {
+		t.Fatal("completion timestamp is zero")
+	}
+	if result.Timestamp.Before(secondResponseAt) {
+		t.Errorf("completion timestamp %v is before final response %v", result.Timestamp, secondResponseAt)
+	}
+	if result.Timestamp.After(time.Now()) {
+		t.Errorf("completion timestamp %v is in the future", result.Timestamp)
+	}
+}
+
+// TestExecuteNoExtractor 验证没有匹配 Extractor 时返回 ErrNoExtractor 和非零时间戳。
 func TestExecuteNoExtractor(t *testing.T) {
 	orch := New(fetcher.NewHTTPFetcher(nil), nil, nil)
 
 	// 未注册任何匹配此 URL 的 extractor
-	_, err := orch.Execute(context.Background(), "https://unknown.example.com", []string{"title"})
+	result, err := orch.Execute(context.Background(), "https://unknown.example.com", []string{"title"})
 	if err == nil {
 		t.Fatal("expected error for unmatched URL")
 	}
 	if !errors.Is(err, ErrNoExtractor) {
 		t.Errorf("expected ErrNoExtractor, got %v", err)
+	}
+	if result == nil {
+		t.Fatal("result should not be nil")
+	}
+	if result.Timestamp.IsZero() {
+		t.Error("failure timestamp should not be zero")
 	}
 }
 

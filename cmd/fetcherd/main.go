@@ -48,6 +48,7 @@ func main() {
 
 	// 组装爬虫核心：HTTP 抓取 + 浏览器抓取（SPA）+ 默认管线
 	httpF := fetcher.NewHTTPFetcher(nil)
+	httpF.SetRetryPolicy(cfg.Server.MaxRetries, cfg.Server.RetryBaseDelay)
 	var browserF fetcher.Fetcher
 	browser, err := fetcher.NewBrowserFetcher(fetcher.BrowserOptions{
 		Headless:     cfg.Browser.Headless,
@@ -142,5 +143,8 @@ func loadConfig(args []string, fs *flag.FlagSet) (config.Config, error) {
 			cfg.Store.Path = overrides.Store.Path
 		}
 	})
+	if err := cfg.Validate(); err != nil {
+		return config.Config{}, err
+	}
 	return cfg, nil
 }

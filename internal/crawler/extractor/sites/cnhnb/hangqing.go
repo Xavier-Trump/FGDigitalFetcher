@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -108,6 +109,7 @@ func (e *CnhnbHangqingExtractor) Extract(page *model.Page, fields []string) (map
 // 实际 __NUXT__ 数据量很大（数百 KB），这里只定义提取当天行情所需的字段路径：
 //
 //	data[0].result.market.list[]           → 各产地行情列表
+//	data[0].result.market.list[].collectDate → 行情采集日期（Unix 毫秒时间戳）
 //	data[0].result.market.total            → 行情总数
 //	data[0].result.marketDetail[]          → 单品类的详情（含价格走势）
 //
@@ -130,13 +132,14 @@ type cnhnbNuxtData struct {
 // cnhnbMarketItem 是一条产地行情记录。
 // avgPrice 在 JSON 里是数字，所以不用 ,string 标签。
 type cnhnbMarketItem struct {
-	CateName      string  `json:"cateName"`
-	AvgPrice      float64 `json:"avgPrice"`
-	Unit          string  `json:"unit"`
-	Increase      float64 `json:"increase"` // 涨跌幅百分比
-	MinPrice      float64 `json:"minPrice"`
-	MaxPrice      float64 `json:"maxPrice"`
-	AddressDetail string  `json:"addressDetail"`
+	CateName      string          `json:"cateName"`
+	AvgPrice      float64         `json:"avgPrice"`
+	Unit          string          `json:"unit"`
+	Increase      float64         `json:"increase"` // 涨跌幅百分比
+	MinPrice      float64         `json:"minPrice"`
+	MaxPrice      float64         `json:"maxPrice"`
+	AddressDetail string          `json:"addressDetail"`
+	CollectDate   json.RawMessage `json:"collectDate"`
 }
 
 // --- 内部函数 ---
@@ -541,14 +544,39 @@ func buildPriceList(list []cnhnbMarketItem) []map[string]any {
 	return result
 }
 
-// extractDate 取第一条记录的日期（所有记录日期相同）。
+const cnhnbDateLayout = "2006-01-02"
+
+var cnhnbMarketLocation = time.FixedZone("CST", 8*60*60)
+
+// extractDate 优先取行情记录携带的来源日期，缺失或不合法时回退到当前日期。
 func extractDate(list []cnhnbMarketItem) string {
+	return extractDateAt(list, time.Now())
+}
+
+func extractDateAt(list []cnhnbMarketItem, now time.Time) string {
 	if len(list) == 0 {
 		return ""
 	}
-	// 行情页展示当天数据，返回当前日期。
-	// 如需精确日期可从 MarketDetail.Statistics[0].CollectDate 读取
-	return time.Now().Format("2006-01-02")
+	for _, item := range list {
+		if date, ok := marketDateFromCollectDate(item.CollectDate); ok {
+			return date
+		}
+	}
+	return now.Format(cnhnbDateLayout)
+}
+
+// marketDateFromCollectDate 解析行情记录中的 13 位 Unix 毫秒时间戳。
+// 惠农网按中国标准时间生成行情日期，直接按 UTC 格式化会偏移到前一天。
+func marketDateFromCollectDate(raw json.RawMessage) (string, bool) {
+	value := strings.TrimSpace(string(raw))
+	if len(value) != 13 {
+		return "", false
+	}
+	milliseconds, err := strconv.ParseInt(value, 10, 64)
+	if err != nil || milliseconds < 1_000_000_000_000 {
+		return "", false
+	}
+	return time.UnixMilli(milliseconds).In(cnhnbMarketLocation).Format(cnhnbDateLayout), true
 }
 
 // extractCategoryName 从行情列表取品类名（所有记录同品类，取第一条）。

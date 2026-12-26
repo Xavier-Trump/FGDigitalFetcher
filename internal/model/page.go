@@ -26,4 +26,5 @@ type Page struct {
 	Headers     http.Header
 	Cookies     []*http.Cookie
 	ContentType string
+	RetryCount  int
 }

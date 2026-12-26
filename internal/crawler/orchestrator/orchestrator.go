@@ -65,10 +65,11 @@ func New(httpFetcher fetcher.Fetcher, browserFetcher fetcher.Fetcher, pipe *pipe
 // Pipeline 错误也只写入 result.Errors。
 func (o *Orchestrator) Execute(ctx context.Context, url string, fields []string) (*model.ScrapeResult, error) {
 	result := &model.ScrapeResult{
-		URL:       url,
-		Fields:    map[string]model.FieldResult{},
-		Timestamp: time.Now(),
+		URL:    url,
+		Fields: map[string]model.FieldResult{},
 	}
+
+	defer func() { result.Timestamp = time.Now() }()
 
 	// Step 1: URL 基本校验
 	if err := validateURL(url); err != nil {
@@ -108,6 +109,8 @@ func (o *Orchestrator) Execute(ctx context.Context, url string, fields []string)
 	if err != nil {
 		return result, fmt.Errorf("fetch failed: %w", err)
 	}
+
+	result.Metadata.RetryCount = page.RetryCount
 
 	// Step 6: 提取字段
 	extractStart := time.Now()

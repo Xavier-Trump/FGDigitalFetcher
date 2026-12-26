@@ -13,6 +13,12 @@ func TestDefault(t *testing.T) {
 	if c.Server.Port <= 0 {
 		t.Errorf("Server.Port should be > 0, got %d", c.Server.Port)
 	}
+	if c.Server.MaxRetries != 2 {
+		t.Errorf("Server.MaxRetries = %d, want 2", c.Server.MaxRetries)
+	}
+	if c.Server.RetryBaseDelay != 2*time.Second {
+		t.Errorf("Server.RetryBaseDelay = %v, want 2s", c.Server.RetryBaseDelay)
+	}
 	if c.Scheduler.MaxConcurrency <= 0 {
 		t.Errorf("Scheduler.MaxConcurrency should be > 0, got %d", c.Scheduler.MaxConcurrency)
 	}
@@ -32,6 +38,8 @@ func TestLoad(t *testing.T) {
 	path := writeTempConfig(t, `
 server:
   port: 9090
+  max_retries: 4
+  retry_base_delay: 750ms
 scheduler:
   poll_interval: 10s
   max_concurrency: 8
@@ -47,6 +55,12 @@ store:
 	}
 	if c.Server.Port != 9090 {
 		t.Errorf("port = %d, want 9090", c.Server.Port)
+	}
+	if c.Server.MaxRetries != 4 {
+		t.Errorf("max_retries = %d, want 4", c.Server.MaxRetries)
+	}
+	if c.Server.RetryBaseDelay != 750*time.Millisecond {
+		t.Errorf("retry_base_delay = %v, want 750ms", c.Server.RetryBaseDelay)
 	}
 	if c.Scheduler.MaxConcurrency != 8 {
 		t.Errorf("max_concurrency = %d, want 8", c.Scheduler.MaxConcurrency)
@@ -76,11 +90,59 @@ func TestLoadPartial(t *testing.T) {
 	if c.Server.Port != 7070 {
 		t.Errorf("port = %d, want 7070", c.Server.Port)
 	}
+	if c.Server.MaxRetries != Default().Server.MaxRetries {
+		t.Errorf("max_retries should stay default, got %d", c.Server.MaxRetries)
+	}
+	if c.Server.RetryBaseDelay != Default().Server.RetryBaseDelay {
+		t.Errorf("retry_base_delay should stay default, got %v", c.Server.RetryBaseDelay)
+	}
 	if c.Scheduler.PollInterval != Default().Scheduler.PollInterval {
 		t.Errorf("poll_interval should stay default, got %v", c.Scheduler.PollInterval)
 	}
 	if c.Store.Path != Default().Store.Path {
 		t.Errorf("path should stay default, got %q", c.Store.Path)
+	}
+}
+
+func TestConfigValidate(t *testing.T) {
+	tests := []struct {
+		name   string
+		mutate func(*Config)
+	}{
+		{"negative max retries", func(c *Config) { c.Server.MaxRetries = -1 }},
+		{"negative retry base delay", func(c *Config) { c.Server.RetryBaseDelay = -time.Second }},
+		{"zero poll interval", func(c *Config) { c.Scheduler.PollInterval = 0 }},
+		{"negative poll interval", func(c *Config) { c.Scheduler.PollInterval = -time.Second }},
+		{"zero max concurrency", func(c *Config) { c.Scheduler.MaxConcurrency = 0 }},
+		{"negative max concurrency", func(c *Config) { c.Scheduler.MaxConcurrency = -1 }},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := Default()
+			tt.mutate(&c)
+			if err := c.Validate(); err == nil {
+				t.Fatal("Validate succeeded, want error")
+			}
+		})
+	}
+}
+
+func TestLoadAllowsRetriesDisabled(t *testing.T) {
+	path := writeTempConfig(t, "server:\n  max_retries: 0\n  retry_base_delay: 0s\n")
+
+	c, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if c.Server.MaxRetries != 0 {
+		t.Errorf("max_retries = %d, want 0", c.Server.MaxRetries)
+	}
+	if c.Server.RetryBaseDelay != 0 {
+		t.Errorf("retry_base_delay = %v, want 0s", c.Server.RetryBaseDelay)
+	}
+	if err := c.Validate(); err != nil {
+		t.Fatalf("Validate: %v", err)
 	}
 }
 

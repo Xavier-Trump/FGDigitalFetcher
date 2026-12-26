@@ -22,7 +22,9 @@ type Config struct {
 
 // ServerConfig 是 HTTP 服务配置。
 type ServerConfig struct {
-	Port int `yaml:"port"`
+	Port           int           `yaml:"port"`
+	MaxRetries     int           `yaml:"max_retries"`      // HTTP 抓取失败后的最大重试次数，0 表示关闭
+	RetryBaseDelay time.Duration `yaml:"retry_base_delay"` // HTTP 重试指数退避的起始延迟
 }
 
 // SchedulerConfig 是调度器配置。
@@ -49,7 +51,11 @@ type BrowserConfig struct {
 // Default 返回一套开箱即用的默认配置。
 func Default() Config {
 	return Config{
-		Server: ServerConfig{Port: 8080},
+		Server: ServerConfig{
+			Port:           8080,
+			MaxRetries:     2,
+			RetryBaseDelay: 2 * time.Second,
+		},
 		Scheduler: SchedulerConfig{
 			PollInterval:   5 * time.Second,
 			MaxConcurrency: 4,
@@ -78,4 +84,21 @@ func Load(path string) (Config, error) {
 		return cfg, fmt.Errorf("parse config: %w", err)
 	}
 	return cfg, nil
+}
+
+// Validate 校验会导致重试策略异常或调度器 panic 的配置项。
+func (c Config) Validate() error {
+	if c.Server.MaxRetries < 0 {
+		return fmt.Errorf("server.max_retries must be >= 0: %d", c.Server.MaxRetries)
+	}
+	if c.Server.RetryBaseDelay < 0 {
+		return fmt.Errorf("server.retry_base_delay must be >= 0: %v", c.Server.RetryBaseDelay)
+	}
+	if c.Scheduler.PollInterval <= 0 {
+		return fmt.Errorf("scheduler.poll_interval must be > 0: %v", c.Scheduler.PollInterval)
+	}
+	if c.Scheduler.MaxConcurrency <= 0 {
+		return fmt.Errorf("scheduler.max_concurrency must be > 0: %d", c.Scheduler.MaxConcurrency)
+	}
+	return nil
 }
