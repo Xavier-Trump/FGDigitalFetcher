@@ -114,7 +114,11 @@ func (o *Orchestrator) executePage(ctx context.Context, url string, fields []str
 		return result, err
 	}
 	fetchStart := time.Now()
-	page, err := f.Fetch(ctx, url, fetcher.FetchOptions{Cookies: cookies})
+	opts := fetcher.FetchOptions{Cookies: cookies}
+	if dynamic, ok := ext.(interface{ WaitSelector() string }); ok {
+		opts.WaitSelector = dynamic.WaitSelector()
+	}
+	page, err := f.Fetch(ctx, url, opts)
 	result.Metadata.FetchDuration = time.Since(fetchStart)
 	result.Metadata.FetcherType = f.Name()
 	if err != nil {

@@ -10,7 +10,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"sync"
 	"time"
 
 	"github.com/Xavier-Trump/FGDigitalFetcher/internal/model"
@@ -27,7 +26,7 @@ import (
 // 导致 "chrome failed to start"。因此这里改为手动启动浏览器 + 轮询 /json/version
 // 拿到 WebSocket 地址，再用 chromedp.NewRemoteAllocator 连接，Edge/Chrome 通用。
 type BrowserFetcher struct {
-	mu            sync.Mutex      // 同一浏览器 context 不能并发 Run，串行化
+	fetchSem      chan struct{}   // 单槽信号量：串行抓取，等待时可响应取消
 	browserCtx    context.Context // 浏览器上下文（附着远端连接）
 	browserCancel context.CancelFunc
 	allocCancel   context.CancelFunc
@@ -71,7 +70,6 @@ func NewBrowserFetcher(opts BrowserOptions) (*BrowserFetcher, error) {
 	args := []string{
 		"--no-first-run",
 		"--no-default-browser-check",
-		"--no-sandbox",
 		"--disable-gpu",
 		"--disable-dev-shm-usage",
 		fmt.Sprintf("--remote-debugging-port=%d", port),
@@ -107,7 +105,8 @@ func NewBrowserFetcher(opts BrowserOptions) (*BrowserFetcher, error) {
 	allocCtx, allocCancel := chromedp.NewRemoteAllocator(context.Background(), wsURL)
 	browserCtx, browserCancel := chromedp.NewContext(allocCtx)
 
-	return &BrowserFetcher{
+	f := &BrowserFetcher{
+		fetchSem:      make(chan struct{}, 1),
 		browserCtx:    browserCtx,
 		browserCancel: browserCancel,
 		allocCancel:   allocCancel,
@@ -116,7 +115,17 @@ func NewBrowserFetcher(opts BrowserOptions) (*BrowserFetcher, error) {
 		userDataDir:   userDataDir,
 		waitSelector:  opts.WaitSelector,
 		timeout:       opts.Timeout,
-	}, nil
+	}
+	initTimer := time.AfterFunc(opts.Timeout, browserCancel)
+	err = chromedp.Run(browserCtx)
+	if !initTimer.Stop() && err == nil {
+		err = fmt.Errorf("初始化浏览器上下文超时（%v）", opts.Timeout)
+	}
+	if err != nil {
+		_ = f.Close()
+		return nil, fmt.Errorf("初始化浏览器上下文: %w", err)
+	}
+	return f, nil
 }
 
 // Name 返回抓取器标识 "browser"。
@@ -135,18 +144,30 @@ func (f *BrowserFetcher) Fetch(ctx context.Context, url string, opts FetchOption
 	stop := context.AfterFunc(ctx, cancel)
 	defer stop()
 
+	select {
+	case f.fetchSem <- struct{}{}:
+		defer func() { <-f.fetchSem }()
+	case <-runCtx.Done():
+		return nil, fmt.Errorf("browser fetch %s: %w", url, runCtx.Err())
+	}
+
+	tabCtx, tabCancel := chromedp.NewContext(runCtx)
+	defer tabCancel()
+
+	selector := opts.WaitSelector
+	if selector == "" {
+		selector = f.waitSelector
+	}
 	actions := []chromedp.Action{chromedp.Navigate(url)}
-	if f.waitSelector != "" {
-		actions = append(actions, chromedp.WaitVisible(f.waitSelector, chromedp.ByQuery))
+	if selector != "" {
+		actions = append(actions, chromedp.WaitVisible(selector, chromedp.ByQuery))
 	} else {
 		actions = append(actions, chromedp.WaitReady("body", chromedp.ByQuery))
 	}
 	var html string
 	actions = append(actions, chromedp.OuterHTML("html", &html, chromedp.ByQuery))
 
-	f.mu.Lock()
-	err := chromedp.Run(runCtx, actions...)
-	f.mu.Unlock()
+	err := chromedp.Run(tabCtx, actions...)
 	if err != nil {
 		return nil, fmt.Errorf("browser fetch %s: %w", url, err)
 	}

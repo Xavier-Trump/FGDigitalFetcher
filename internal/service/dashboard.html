@@ -1083,7 +1083,10 @@
         return `<button class="chip${on ? ' active' : ''}" data-cat="${esc(c)}">${esc(c)}</button>`;
       }).join('');
 
-      const rows = site === 'cnhnb' ? cnhnbRows(list, activeCat) : mallRows(list);
+      let rows;
+      if (site === 'cnhnb') rows = cnhnbRows(list, activeCat);
+      else if (site === 'quotes.toscrape.com') rows = quoteRows(list);
+      else rows = mallRows(list);
 
       el.innerHTML = `
         <div class="module-head">
@@ -1188,13 +1191,26 @@
       </details>`;
     }
 
+    function quoteRows(list) {
+      const groups = list.map(r => {
+        const quotes = r.Fields?.quotes?.Value || [];
+        const body = quotes.map(q =>
+          `<tr><td>${esc(q.author)}</td><td style="white-space:normal">${esc(q.text)}</td></tr>`
+        ).join('');
+        return `<tr class="group-head"><td colspan="2">${resultMetaMarkup(r,r.Fields)}</td></tr>
+          <tr class="column-head"><th>作者</th><th>引文</th></tr>${body}`;
+      });
+      return '<table>' + groups.join('') + '</table>';
+    }
+
     function mallRows(list) {
       let rows = '';
       for (const r of list) {
         const f = r.Fields || {};
-        const items = f.item_list?.Value || [];
+        const detail = f.detail?.Value;
+        const items = f.item_list?.Value || (detail ? [{...detail, name: detail.title, detail}] : []);
         rows += `<tr class="group-head"><td colspan="5">
-          共 ${esc(f.total?.Value ?? items.length)} 件商品 · ${esc(r.URL)}
+          已采 ${esc(items.length)} 件${f.total?.Value != null ? ' / 共 ' + esc(f.total.Value) + ' 件' : ''} · ${esc(r.URL)}
           ${resultMetaMarkup(r, f)}
         </td></tr>`;
         if (!items.length) {

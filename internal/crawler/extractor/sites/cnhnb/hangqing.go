@@ -9,6 +9,7 @@ package cnhnb
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -40,7 +41,12 @@ type CnhnbHangqingExtractor struct {
 // Match 判断 URL 是否属于惠农网行情页。
 // 覆盖 /hangqing/ 下的所有页面（拼音路由、cdlist 地区筛选、详情页）。
 func (e *CnhnbHangqingExtractor) Match(rawURL string) bool {
-	return strings.Contains(rawURL, "cnhnb.com/hangqing")
+	u, err := url.Parse(rawURL)
+	if err != nil || u.User != nil || (u.Scheme != "https" && u.Scheme != "http") {
+		return false
+	}
+	host := strings.ToLower(u.Host)
+	return (host == "www.cnhnb.com" || host == "cnhnb.com") && (u.Path == "/hangqing" || strings.HasPrefix(u.Path, "/hangqing/"))
 }
 
 // FetcherType 返回推荐抓取方式。

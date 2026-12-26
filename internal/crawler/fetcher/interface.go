@@ -15,9 +15,10 @@ import (
 
 // FetchOptions 是单次抓取的可选配置。
 type FetchOptions struct {
-	Timeout time.Duration  // 0 沿用抓取器默认超时
-	Headers http.Header    // HTTPFetcher 附加请求头
-	Cookies []*http.Cookie // HTTPFetcher 附加 Cookie
+	Timeout      time.Duration  // 0 沿用抓取器默认超时
+	Headers      http.Header    // HTTPFetcher 附加请求头
+	Cookies      []*http.Cookie // HTTPFetcher 附加 Cookie
+	WaitSelector string         // BrowserFetcher 等待的选择器；非空时覆盖默认值
 }
 
 // Fetcher 定义页面抓取器的统一接口。

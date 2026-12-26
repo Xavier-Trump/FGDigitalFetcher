@@ -268,7 +268,16 @@ func fetchAndShow(ctx context.Context, targetURL string, save bool, traversal mo
 func execute(ctx context.Context, targetURL string) (*model.ScrapeResult, error) {
 	httpF := fetcher.NewHTTPFetcher(nil)
 	pipe := pipeline.DefaultPipeline()
-	orch := orchestrator.New(httpF, nil, pipe)
+	var browser fetcher.Fetcher
+	if ext := extractor.Match(targetURL); ext != nil && ext.FetcherType() == extractor.FetcherBrowser {
+		b, err := fetcher.NewBrowserFetcher(fetcher.BrowserOptions{Headless: true})
+		if err != nil {
+			return nil, err
+		}
+		defer b.Close()
+		browser = b
+	}
+	orch := orchestrator.New(httpF, browser, pipe)
 	return orch.Execute(ctx, targetURL, task.DefaultFields(targetURL))
 }
 

@@ -78,6 +78,12 @@ func siteMatches(site string, ext extractor.Extractor) bool {
 
 // DefaultFields 根据 URL 返回该站点的默认提取字段。
 func DefaultFields(url string) []string {
+	if strings.HasPrefix(url, "https://quotes.toscrape.com/scroll") {
+		return []string{"quotes", "count"}
+	}
+	if strings.Contains(url, "roujiaosuo.com/mall/show/") {
+		return []string{"detail"}
+	}
 	if strings.Contains(url, "cnhnb.com") {
 		return []string{"category", "avg_price", "price_list", "date"}
 	}
@@ -90,6 +96,8 @@ func DefaultFields(url string) []string {
 // SiteKey 从 URL 提取站点标识，用于站点级限流错峰。
 func SiteKey(url string) string {
 	switch {
+	case strings.HasPrefix(url, "https://quotes.toscrape.com/scroll"):
+		return "quotes"
 	case strings.Contains(url, "cnhnb"):
 		return "cnhnb"
 	case strings.Contains(url, "roujiaosuo"):
