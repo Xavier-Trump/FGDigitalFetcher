@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
+	"time"
 
 	"github.com/Xavier-Trump/FGDigitalFetcher/config"
 	"github.com/Xavier-Trump/FGDigitalFetcher/internal/crawler/middleware"
@@ -28,14 +30,30 @@ func New(cfg config.Config, st store.Store, orch *orchestrator.Orchestrator, lim
 	return &Service{
 		sched: sched,
 		server: &http.Server{
-			Addr:    fmt.Sprintf(":%d", cfg.Server.Port),
-			Handler: api.Routes(),
+			Addr:              fmt.Sprintf(":%d", cfg.Server.Port),
+			Handler:           api.Routes(),
+			ReadHeaderTimeout: 5 * time.Second,
+			IdleTimeout:       time.Minute,
 		},
 	}
 }
 
+// EnableCluster 在启动监听前接入节点协议。只有调度中心拥有数据库和调度器。
+func (s *Service) EnableCluster(c *Cluster) {
+	mux := http.NewServeMux()
+	mux.Handle("/internal/worker/", c.Handler())
+	mux.Handle("/", s.server.Handler)
+	s.server.Handler = mux
+	s.sched.cluster = c
+}
+
 // Start 启动调度器（后台 goroutine）并阻塞运行 HTTP 服务，直到 Stop 关闭。
 func (s *Service) Start(ctx context.Context) error {
+	// 先取得监听端口，避免重复启动时误回收正在运行的任务。
+	listener, err := net.Listen("tcp", s.server.Addr)
+	if err != nil {
+		return err
+	}
 	schedCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	finished := make(chan struct{})
@@ -43,7 +61,7 @@ func (s *Service) Start(ctx context.Context) error {
 		defer close(finished)
 		_ = s.sched.Run(schedCtx)
 	}()
-	err := s.server.ListenAndServe()
+	err = s.server.Serve(listener)
 	cancel()
 	<-finished
 	if errors.Is(err, http.ErrServerClosed) {

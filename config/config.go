@@ -22,6 +22,7 @@ type Config struct {
 
 // ServerConfig 是 HTTP 服务配置。
 type ServerConfig struct {
+	Distributed    bool          `yaml:"-"` // 仅由 --distributed 显式启用
 	Port           int           `yaml:"port"`
 	MaxRetries     int           `yaml:"max_retries"`      // HTTP 抓取失败后的最大重试次数，0 表示关闭
 	RetryBaseDelay time.Duration `yaml:"retry_base_delay"` // HTTP 重试指数退避的起始延迟

@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -200,6 +201,34 @@ func TestLoadConfigFlagsOverrideInvalidYAML(t *testing.T) {
 	}
 	if got.Scheduler.MaxConcurrency != 2 {
 		t.Errorf("max_concurrency = %d, want 2", got.Scheduler.MaxConcurrency)
+	}
+}
+
+func TestLoadConfigDistributed(t *testing.T) {
+	defaults, err := parseConfig()
+	if err != nil {
+		t.Fatalf("loadConfig defaults: %v", err)
+	}
+	if defaults.Server.Distributed {
+		t.Fatal("default server.distributed = true, want false")
+	}
+
+	distributed, err := parseConfig("--distributed")
+	if err != nil {
+		t.Fatalf("loadConfig --distributed: %v", err)
+	}
+	if !distributed.Server.Distributed {
+		t.Fatal("server.distributed = false, want true")
+	}
+}
+
+func TestPrintUsage(t *testing.T) {
+	var output strings.Builder
+	printUsage(&output, "fetcherd")
+	for _, want := range []string{"--distributed", "worker --coordinator", workerTokenEnv, "本机浏览器"} {
+		if !strings.Contains(output.String(), want) {
+			t.Errorf("usage missing %q:\n%s", want, output.String())
+		}
 	}
 }
 

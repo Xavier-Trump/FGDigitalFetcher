@@ -312,13 +312,17 @@ func (a *API) handleListHistory(w http.ResponseWriter, r *http.Request) {
 // handleStatus 返回服务运行状态。
 func (a *API) handleStatus(w http.ResponseWriter, r *http.Request) {
 	at, errMsg := a.sched.LastPoll()
-	writeJSON(w, http.StatusOK, map[string]any{
+	status := map[string]any{
 		"totals":          a.sched.totals(),
 		"site_health":     a.sched.siteHealth(),
 		"active_tasks":    a.sched.ActiveCount(),
 		"last_poll_at":    at,
 		"last_poll_error": errMsg,
-	})
+	}
+	if a.sched.cluster != nil {
+		status["cluster"] = a.sched.cluster.Status()
+	}
+	writeJSON(w, http.StatusOK, status)
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

@@ -141,6 +141,8 @@
     .health-summary-item.alert b { color: var(--up); }
     .health-body { padding: 10px 14px 12px; }
     .health-empty { margin: 0; padding: 3px 0; color: var(--muted); font-size: 12.5px; }
+    .cluster-health { margin: 0 0 10px; }
+    .cluster-heading { margin: 0 0 7px; color: var(--muted); font-size: 12px; font-weight: 650; }
     .health-list {
       list-style: none; margin: 0; padding: 0; display: grid; gap: 8px;
       grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
@@ -760,6 +762,16 @@
     let statusRequest = null;
     let statusRequestSeq = 0;
 
+    function asCluster(value) {
+      return value && typeof value === 'object' && !Array.isArray(value) ? value : null;
+    }
+
+    function clusterWorkers(cluster) {
+      return Array.isArray(cluster?.workers)
+        ? cluster.workers.filter(worker => worker && typeof worker === 'object' && !Array.isArray(worker))
+        : [];
+    }
+
     function optionalNumber(value) {
       if (value == null || value === '') return null;
       const number = Number(value);
@@ -842,7 +854,7 @@
       return card;
     }
 
-    function renderHealthSummary(totals, items) {
+    function renderHealthSummary(totals, items, cluster) {
       const summary = $('#health-summary');
       summary.replaceChildren();
       const appendItem = (label, value, alert) => {
@@ -855,21 +867,63 @@
       appendItem('缓存', countOrZero(totals?.cached));
       appendItem('失败', countOrZero(totals?.failed));
       appendItem('异常站点', abnormal, abnormal > 0);
+      if (cluster) {
+        const workers = clusterWorkers(cluster);
+        const online = workers.filter(worker => worker.online === true).length;
+        appendItem('在线节点', online + '/' + workers.length);
+        appendItem('等待', countOrZero(cluster.waiting));
+        appendItem('执行', countOrZero(cluster.leased));
+        appendItem('转交', countOrZero(cluster.reassigned));
+      }
     }
 
-    function renderSiteHealth(totals, rawItems) {
+    function renderClusterHealth(cluster) {
+      const workers = clusterWorkers(cluster);
+      const section = element('section', 'cluster-health');
+      section.setAttribute('aria-label', '集群节点');
+      section.append(element('h3', 'cluster-heading', '集群节点 · ' + workers.length));
+      if (!workers.length) {
+        section.append(element('p', 'health-empty', '暂无节点'));
+        return section;
+      }
+      const list = element('ul', 'health-list');
+      for (const worker of workers) {
+        const online = worker.online === true;
+        const state = online ? '在线 · ' + (worker.busy === true ? '执行中' : '空闲') : '离线';
+        const card = element('li', 'health-item' + (online ? '' : ' has-warning'));
+        const head = element('div', 'health-item-head');
+        head.append(element('span', 'health-site', worker.name || '未命名节点'));
+        const metrics = element('dl', 'health-metrics');
+        metrics.append(
+          healthMetric('状态', state),
+          healthMetric('抓取方式', worker.browser ? 'HTTP 和浏览器' : '仅 HTTP'),
+          healthMetric('完成', countOrZero(worker.completed)),
+          healthMetric('最后心跳', formatHealthTime(worker.last_seen))
+        );
+        card.append(head, metrics);
+        list.append(card);
+      }
+      section.append(list);
+      return section;
+    }
+
+    function renderSiteHealth(totals, rawItems, rawCluster) {
       const items = Array.isArray(rawItems)
         ? rawItems.filter(item => item && typeof item === 'object' && !Array.isArray(item))
         : [];
-      renderHealthSummary(totals && typeof totals === 'object' ? totals : {}, items);
+      const cluster = asCluster(rawCluster);
+      renderHealthSummary(totals && typeof totals === 'object' ? totals : {}, items, cluster);
       const content = $('#health-content');
+      const sections = [];
+      if (cluster) sections.push(renderClusterHealth(cluster));
       if (!items.length) {
-        content.replaceChildren(element('p', 'health-empty', '本次启动暂无采集'));
+        sections.push(element('p', 'health-empty', '本次启动暂无采集'));
       } else {
         const list = element('ul', 'health-list');
         for (const item of items) list.append(renderHealthItem(item));
-        content.replaceChildren(list);
+        sections.push(list);
       }
+      content.replaceChildren(...sections);
       $('#runtime-section').hidden = false;
     }
 
@@ -901,7 +955,7 @@
           ? pollAt.toLocaleTimeString()
           : '—';
         renderStatusPollError(s?.last_poll_error);
-        renderSiteHealth(s?.totals, s?.site_health);
+        renderSiteHealth(s?.totals, s?.site_health, s?.cluster);
       } catch (e) {
         if (e.name === 'AbortError' || requestSeq !== statusRequestSeq || controller.signal.aborted) return;
         $('#srv-state').textContent = '连接失败';

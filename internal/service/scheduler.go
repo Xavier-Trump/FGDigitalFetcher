@@ -33,6 +33,7 @@ type executor interface {
 // 循环从 store 取 pending 任务 → 去重 → 站点限流 → executor 执行 →
 // 结果入库并回写任务状态。tasks 表是唯一事实来源，重启后 pending 任务不丢。
 type Scheduler struct {
+	cluster        *Cluster
 	store          store.Store
 	exec           executor
 	limiter        *middleware.RateLimiter

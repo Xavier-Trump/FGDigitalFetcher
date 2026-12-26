@@ -8,11 +8,16 @@
 // 用法：
 //
 //	fetcherd --port 8080 --db fetcher.db
+//	fetcherd --distributed --port 8080 --db fetcher.db
+//	fetcherd worker --coordinator http://127.0.0.1:8080 --name worker-1 [--browser]
 package main
 
 import (
 	"context"
+	"errors"
 	"flag"
+	"fmt"
+	"io"
 	"log"
 	"os"
 	"os/signal"
@@ -33,10 +38,33 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "worker" {
+		if err := runWorker(os.Args[2:], os.Stderr); err != nil {
+			if errors.Is(err, flag.ErrHelp) {
+				return
+			}
+			log.Printf("worker 启动失败: %v", err)
+			os.Exit(1)
+		}
+		return
+	}
+
 	fs := flag.NewFlagSet(os.Args[0], flag.ExitOnError)
 	cfg, err := loadConfig(os.Args[1:], fs)
 	if err != nil {
 		log.Fatalf("加载配置失败: %v", err)
+	}
+
+	var cluster *service.Cluster
+	if cfg.Server.Distributed {
+		token, err := requireWorkerToken(os.LookupEnv)
+		if err != nil {
+			log.Fatalf("启动调度中心失败: %v", err)
+		}
+		cluster, err = service.NewCluster(token, cfg)
+		if err != nil {
+			log.Fatalf("启动调度中心失败: %v", err)
+		}
 	}
 
 	// 打开数据库（含建表迁移）
@@ -47,20 +75,28 @@ func main() {
 	defer st.Close()
 
 	// 组装爬虫核心：HTTP 抓取 + 浏览器抓取（SPA）+ 默认管线
-	httpF := fetcher.NewHTTPFetcher(nil)
-	httpF.SetRetryPolicy(cfg.Server.MaxRetries, cfg.Server.RetryBaseDelay)
+	var httpF fetcher.Fetcher
 	var browserF fetcher.Fetcher
-	browser, err := fetcher.NewBrowserFetcher(fetcher.BrowserOptions{
-		Headless:     cfg.Browser.Headless,
-		ExecPath:     cfg.Browser.ExecPath,
-		WaitSelector: cfg.Browser.WaitSelector,
-		Timeout:      cfg.Browser.Timeout,
-	})
-	if err != nil {
-		log.Printf("警告：浏览器初始化失败（SPA 站点抓取不可用）: %v", err)
+	if cluster != nil {
+		httpF = cluster.Fetcher("http")
+		browserF = cluster.Fetcher("browser")
 	} else {
-		browserF = browser
-		defer browser.Close()
+		localHTTP := fetcher.NewHTTPFetcher(nil)
+		localHTTP.SetRetryPolicy(cfg.Server.MaxRetries, cfg.Server.RetryBaseDelay)
+		httpF = localHTTP
+
+		browser, err := fetcher.NewBrowserFetcher(fetcher.BrowserOptions{
+			Headless:     cfg.Browser.Headless,
+			ExecPath:     cfg.Browser.ExecPath,
+			WaitSelector: cfg.Browser.WaitSelector,
+			Timeout:      cfg.Browser.Timeout,
+		})
+		if err != nil {
+			log.Printf("警告：浏览器初始化失败（SPA 站点抓取不可用）: %v", err)
+		} else {
+			browserF = browser
+			defer browser.Close()
+		}
 	}
 	pipe := pipeline.DefaultPipeline()
 	orch := orchestrator.New(httpF, browserF, pipe)
@@ -69,6 +105,9 @@ func main() {
 	limiter := middleware.NewRateLimiter(cfg.Scheduler.SiteInterval, task.SiteKey)
 
 	svc := service.New(cfg, st, orch, limiter)
+	if cluster != nil {
+		svc.EnableCluster(cluster)
+	}
 
 	// 信号处理：Ctrl+C / SIGTERM 优雅退出
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -126,6 +165,11 @@ func loadConfig(args []string, fs *flag.FlagSet) (config.Config, error) {
 	fs.StringVar(&overrides.Store.Path, "db", defaults.Store.Path, "SQLite 数据库文件路径")
 	fs.StringVar(&overrides.Store.ArchiveDir, "archive-dir", defaults.Store.ArchiveDir, "归档目录")
 	fs.DurationVar(&overrides.Store.ArchiveRetention, "archive-retention", defaults.Store.ArchiveRetention, "归档保留时长（0 表示永久保留）")
+	fs.BoolVar(&overrides.Server.Distributed, "distributed", false, "作为调度中心启用分布式模式")
+	fs.Usage = func() {
+		printUsage(fs.Output(), fs.Name())
+		fs.PrintDefaults()
+	}
 
 	if err := fs.Parse(args); err != nil {
 		return config.Config{}, err
@@ -158,6 +202,8 @@ func loadConfig(args []string, fs *flag.FlagSet) (config.Config, error) {
 			cfg.Store.ArchiveDir = overrides.Store.ArchiveDir
 		case "archive-retention":
 			cfg.Store.ArchiveRetention = overrides.Store.ArchiveRetention
+		case "distributed":
+			cfg.Server.Distributed = overrides.Server.Distributed
 		}
 	})
 	if err := cfg.Validate(); err != nil {
@@ -179,4 +225,21 @@ func pruneArchives(ctx context.Context, archive *store.Archive, retention time.D
 		case <-ticker.C:
 		}
 	}
+}
+
+func printUsage(output io.Writer, program string) {
+	fmt.Fprintf(output, `Fetcherd — 分布式抓取服务
+
+用法:
+  %[1]s [flags]                         单机模式（默认）
+  %[1]s --distributed [flags]           调度中心模式，不启动本机浏览器
+  %[1]s worker --coordinator URL --name NAME [--browser]
+                                        执行调度中心分发的抓取任务
+
+环境变量:
+  %[2]s                      调度中心与 worker 共享的鉴权令牌
+                                        分布式模式必填，禁止通过命令行传入
+
+选项:
+`, program, workerTokenEnv)
 }
