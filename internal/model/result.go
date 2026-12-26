@@ -29,6 +29,8 @@ type FieldError struct {
 
 // ResultMeta 记录本次抓取的元信息，用于调试和监控。
 type ResultMeta struct {
+	PagesFetched    int           `json:"PagesFetched,omitempty"`
+	DetailsFetched  int           `json:"DetailsFetched,omitempty"`
 	FetcherType     string        // "http" | "browser"
 	FetchDuration   time.Duration // 抓取耗时
 	ExtractDuration time.Duration // 提取耗时

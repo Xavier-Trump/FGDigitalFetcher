@@ -35,6 +35,13 @@ CREATE TABLE IF NOT EXISTS tasks (
 CREATE INDEX IF NOT EXISTS idx_tasks_status  ON tasks(status);
 CREATE INDEX IF NOT EXISTS idx_tasks_created ON tasks(created_at);
 
+CREATE TABLE IF NOT EXISTS task_options (
+    task_id     INTEGER PRIMARY KEY,
+    max_pages   INTEGER NOT NULL,
+    max_details INTEGER NOT NULL,
+    checkpoint  BLOB
+);
+
 CREATE TABLE IF NOT EXISTS result_history (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     url TEXT NOT NULL,

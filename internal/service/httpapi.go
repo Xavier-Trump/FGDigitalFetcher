@@ -92,13 +92,26 @@ func (a *API) handleCrawl(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ids := make([]int64, 0, len(urls))
+	tasks := make([]*model.Task, 0, len(urls))
 	for _, u := range urls {
 		fields := req.Fields
 		if len(fields) == 0 {
 			fields = task.DefaultFields(u)
 		}
-		id, err := a.store.EnqueueTask(r.Context(), &model.Task{URL: u, Fields: fields})
+		if err := req.Traversal.Validate(u, fields); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid traversal: "+err.Error())
+			return
+		}
+		tasks = append(tasks, &model.Task{
+			URL:       u,
+			Fields:    fields,
+			Traversal: req.Traversal,
+		})
+	}
+
+	ids := make([]int64, 0, len(tasks))
+	for _, t := range tasks {
+		id, err := a.store.EnqueueTask(r.Context(), t)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "enqueue: "+err.Error())
 			return
@@ -115,6 +128,7 @@ func (a *API) handleCrawl(w http.ResponseWriter, r *http.Request) {
 // handleSubmitTask 提交单个 URL 任务。
 func (a *API) handleSubmitTask(w http.ResponseWriter, r *http.Request) {
 	var req struct {
+		model.Traversal
 		URL      string   `json:"url"`
 		Fields   []string `json:"fields"`
 		Priority int      `json:"priority"`
@@ -132,7 +146,16 @@ func (a *API) handleSubmitTask(w http.ResponseWriter, r *http.Request) {
 	if len(fields) == 0 {
 		fields = task.DefaultFields(req.URL)
 	}
-	id, err := a.store.EnqueueTask(r.Context(), &model.Task{URL: req.URL, Fields: fields, Priority: req.Priority})
+	if err := req.Traversal.Validate(req.URL, fields); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid traversal: "+err.Error())
+		return
+	}
+	id, err := a.store.EnqueueTask(r.Context(), &model.Task{
+		URL:       req.URL,
+		Fields:    fields,
+		Priority:  req.Priority,
+		Traversal: req.Traversal,
+	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "enqueue: "+err.Error())
 		return

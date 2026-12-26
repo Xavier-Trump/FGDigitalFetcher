@@ -50,6 +50,9 @@ type Store interface {
 	// UpdateTaskStatus 更新任务状态，并可选写回关联结果 ID 与错误信息。
 	UpdateTaskStatus(ctx context.Context, id int64, status model.TaskStatus, resultID int64, errMsg string) error
 
+	LoadCheckpoint(context.Context, int64) ([]byte, error)
+	SaveCheckpoint(context.Context, int64, []byte) error
+
 	// RecoverRunning 在调度器启动时一次性恢复上次中断的任务。
 	RecoverRunning(ctx context.Context) error
 

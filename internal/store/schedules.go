@@ -175,7 +175,11 @@ func (s *SQLiteStore) dispatch(ctx context.Context, p *model.Schedule, now time.
 		if len(fields) == 0 {
 			fields = task.DefaultFields(url)
 		}
-		id, err := enqueueTask(ctx, tx, &model.Task{URL: url, Fields: fields})
+		id, err := enqueueTask(ctx, tx, &model.Task{
+			URL:       url,
+			Fields:    fields,
+			Traversal: p.CrawlRequest.Traversal,
+		})
 		if err != nil {
 			return err
 		}

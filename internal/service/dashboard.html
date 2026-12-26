@@ -6,88 +6,118 @@
   <title>FGDigitalFetcher · 农产品行情汇总</title>
   <style>
     :root {
-      --bg: #f5f7f4;
+      --bg: #f3f6f2;
       --card: #ffffff;
-      --ink: #232b26;
-      --muted: #6d7a71;
-      --line: #dfe6e0;
+      --card-soft: #fbfdfb;
+      --ink: #202d24;
+      --muted: #637168;
+      --line: #dce5de;
+      --line-soft: #edf2ee;
       --moss: #33563f;
-      --moss-deep: #21382a;
-      --moss-tint: #f0f5f1;
-      --field-bg: #eef2ee;
-      --field-line: #cbd8ce;
+      --moss-deep: #20372a;
+      --moss-tint: #eff5f0;
+      --field-bg: #f5f8f5;
+      --field-line: #c8d6cc;
       --up: #b8452f;
       --up-bg: #fbf1ee;
       --down: #3d7a4e;
       --down-bg: #edf5ef;
       --radius: 12px;
-      --shadow: 0 1px 3px rgba(24, 42, 32, .07);
+      --shadow: 0 1px 2px rgba(24, 42, 32, .05), 0 8px 22px rgba(24, 42, 32, .035);
     }
     * { box-sizing: border-box; }
     [hidden] { display: none !important; }
     body {
       margin: 0;
+      min-height: 100vh;
       background: var(--bg);
       color: var(--ink);
-      font: 14px/1.55 -apple-system, "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+      font: 14px/1.5 -apple-system, "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+      -webkit-font-smoothing: antialiased;
     }
 
     /* ── 顶栏 ─────────────────────────────── */
     header {
-      background: linear-gradient(140deg, var(--moss-deep), #2c4d38);
+      background: linear-gradient(135deg, var(--moss-deep) 0%, #2b4c38 62%, #365c43 100%);
       color: #fff;
-      padding: 20px 28px 22px;
+      padding: 18px 0 20px;
     }
-    header .wrap { max-width: 1120px; margin: 0 auto; display: flex; align-items: flex-end; gap: 24px; flex-wrap: wrap; }
+    header .wrap {
+      max-width: 1120px; margin: 0 auto; padding: 0 28px;
+      display: flex; align-items: center; gap: 24px; flex-wrap: wrap;
+    }
     header h1 {
       margin: 0;
       font-family: Georgia, "Songti SC", "Noto Serif SC", "SimSun", serif;
-      font-size: 24px;
+      font-size: 23px;
       font-weight: 600;
-      letter-spacing: .5px;
+      line-height: 1.25;
+      letter-spacing: .3px;
     }
-    header .sub { font-size: 12px; opacity: .75; margin-top: 3px; }
-    .status-row { display: flex; gap: 10px; margin-left: auto; align-items: center; flex-wrap: wrap; }
+    header .sub { font-size: 12px; opacity: .76; margin-top: 4px; letter-spacing: .15px; }
+    .status-row { display: flex; gap: 8px; margin-left: auto; align-items: center; flex-wrap: wrap; }
     .pill {
       display: inline-flex; align-items: center; gap: 6px;
-      background: rgba(255,255,255,.13);
-      border: 1px solid rgba(255,255,255,.22);
-      padding: 4px 12px; border-radius: 999px; font-size: 12px;
+      background: rgba(255,255,255,.1);
+      border: 1px solid rgba(255,255,255,.18);
+      padding: 4px 11px; border-radius: 999px; font-size: 12px;
+      font-variant-numeric: tabular-nums;
     }
     .dot { width: 7px; height: 7px; border-radius: 50%; background: #8fe0a8; }
     .dot.idle { background: #ffd166; }
 
     /* ── 控制栏 ───────────────────────────── */
     .toolbar {
-      max-width: 1120px; margin: 18px auto 0; padding: 0 28px;
+      max-width: 1120px; margin: 16px auto 0;
       background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
       box-shadow: var(--shadow);
     }
-    .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); padding: 0 14px; overflow-x: auto; }
+    .tabs {
+      display: flex; gap: 2px; border-bottom: 1px solid var(--line);
+      padding: 0 20px; overflow-x: auto; scrollbar-width: thin;
+    }
     .tab {
       appearance: none; border: none; background: none; cursor: pointer;
-      padding: 13px 16px 11px; font-size: 14px; color: var(--muted);
+      padding: 12px 14px 10px; font-size: 14px; color: var(--muted);
       border-bottom: 2px solid transparent; margin-bottom: -1px;
       white-space: nowrap; font-family: inherit;
     }
     .tab:hover { color: var(--ink); }
     .tab.active { color: var(--moss); border-bottom-color: var(--moss); font-weight: 650; }
-    .controls { display: flex; gap: 12px; padding: 14px; align-items: center; flex-wrap: wrap; }
-    .controls label { font-size: 12px; color: var(--muted); }
+    .controls { display: flex; gap: 9px; padding: 12px 16px; align-items: center; flex-wrap: wrap; }
+    .controls label, .field-label { font-size: 12px; color: var(--muted); white-space: nowrap; }
     .field {
       display: inline-flex; align-items: center; gap: 8px;
+      min-height: 36px;
       border: 1px solid var(--field-line); background: var(--field-bg);
-      border-radius: 8px; padding: 5px 12px; font-size: 13px;
+      border-radius: 8px; padding: 5px 10px; font-size: 13px;
+      transition: border-color .15s ease, box-shadow .15s ease, background-color .15s ease;
     }
     .field input, .field select {
       border: none; background: transparent; font: inherit; color: var(--ink);
       outline: none; min-width: 130px;
     }
+    .field input::placeholder { color: #8b978f; }
+    .field select { min-width: 86px; cursor: pointer; }
+    .limit-options {
+      display: inline-flex; align-items: center; gap: 7px; flex-wrap: wrap;
+    }
+    .limit-options .field {
+      gap: 6px; background: #fff; border-style: dashed;
+    }
+    .limit-field input {
+      width: 54px; min-width: 0 !important; text-align: right;
+      font-size: 13px; font-variant-numeric: tabular-nums; font-weight: 650;
+    }
+    .limit-field .field-unit { color: var(--muted); font-size: 12px; }
+    .limit-field:focus-within { border-style: solid; }
+    .runtime-section { max-width: 1120px; margin: 14px auto 0; padding: 0 28px; }
     #crawl-btn {
       appearance: none; border: none; cursor: pointer;
       background: var(--moss); color: #fff;
-      padding: 8px 22px; border-radius: 8px; font-size: 14px; font-weight: 600;
+      min-height: 36px; padding: 8px 20px; border-radius: 8px; font-size: 14px; font-weight: 600;
       font-family: inherit; margin-left: auto;
+      box-shadow: 0 1px 2px rgba(24, 42, 32, .12);
     }
     #crawl-btn:hover { background: #2b4a35; }
     #crawl-btn:disabled { background: #9fb3a5; cursor: not-allowed; }
@@ -95,18 +125,19 @@
     #refresh-btn, #more-btn {
       appearance: none; border: 1px solid var(--field-line); cursor: pointer;
       background: var(--field-bg); color: var(--ink);
-      padding: 7px 16px; border-radius: 8px; font-size: 13px; font-family: inherit;
+      min-height: 34px; padding: 7px 14px; border-radius: 8px; font-size: 13px; font-family: inherit;
     }
     #more-btn { display: block; margin: 0 auto 36px; }
     #more-btn[hidden] { display: none; }
-    #refresh-btn:hover, #more-btn:hover { border-color: var(--moss); }
+    #refresh-btn:hover, #more-btn:hover { border-color: var(--moss); background: var(--moss-tint); }
     #refresh-btn:disabled, #more-btn:disabled,
     .secondary-btn:disabled, .primary-btn:disabled, .danger-btn:disabled, .retry-btn:disabled {
       opacity: .58; cursor: not-allowed;
     }
     .secondary-btn, .retry-btn, .primary-btn, .danger-btn {
       appearance: none; cursor: pointer; border-radius: 8px; font-family: inherit;
-      font-size: 13px; line-height: 1.35; padding: 7px 13px; white-space: nowrap;
+      font-size: 13px; line-height: 1.35; min-height: 34px; padding: 7px 13px; white-space: nowrap;
+      transition: border-color .15s ease, background-color .15s ease, color .15s ease;
     }
     .secondary-btn, .retry-btn {
       border: 1px solid var(--field-line); background: var(--field-bg); color: var(--ink);
@@ -137,31 +168,32 @@
     .result-error { margin-bottom: 14px; }
     .result-error span { flex: 1 1 240px; }
     .history-toggle {
-      display: inline-flex; align-items: center; gap: 6px; min-height: 34px;
+      display: inline-flex; align-items: center; gap: 6px; min-height: 36px;
       border: 1px solid var(--field-line); background: var(--field-bg); color: var(--ink);
-      border-radius: 8px; padding: 6px 11px; font-size: 13px; cursor: pointer; user-select: none;
+      border-radius: 8px; padding: 6px 10px; font-size: 13px; cursor: pointer; user-select: none;
     }
     .history-toggle:hover { border-color: var(--moss); }
     .history-toggle input { margin: 0; accent-color: var(--moss); }
     .history-panel {
       display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
-      padding: 12px 14px 14px; border-top: 1px solid var(--line); background: #fbfdfb;
+      padding: 12px 16px 14px; border-top: 1px solid var(--line); background: var(--card-soft);
     }
     .history-panel input[type="text"] { min-width: 210px; }
     .history-panel input[type="datetime-local"] { min-width: 188px; }
     .history-panel .form-error { margin: 0; flex-basis: 100%; }
 
     /* ── 采集计划 ─────────────────────────── */
-    .schedule-section { max-width: 1120px; margin: 18px auto 0; padding: 0 28px; }
+    .schedule-section { max-width: 1120px; margin: 14px auto 0; padding: 0 28px; }
     .schedule-panel {
       background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
       box-shadow: var(--shadow); overflow: hidden;
     }
     .schedule-panel > summary {
       display: flex; align-items: center; gap: 10px; cursor: pointer; list-style: none;
-      padding: 13px 20px; font-family: Georgia, "Songti SC", "Noto Serif SC", "SimSun", serif;
+      padding: 12px 18px; font-family: Georgia, "Songti SC", "Noto Serif SC", "SimSun", serif;
       font-size: 16px; font-weight: 600;
     }
+    .schedule-panel > summary:hover { background: var(--card-soft); }
     .schedule-panel > summary::-webkit-details-marker { display: none; }
     .schedule-panel > summary::before { content: "▸"; color: var(--moss); font-family: sans-serif; }
     .schedule-panel[open] > summary::before { content: "▾"; }
@@ -170,14 +202,14 @@
       margin-left: auto; font: 12px/1.4 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
       color: var(--muted); font-weight: 400;
     }
-    .schedule-body { padding: 15px 20px 20px; }
+    .schedule-body { padding: 14px 18px 18px; }
     .schedule-form {
-      border: 1px solid var(--line); border-radius: 10px; background: #fbfdfb;
+      border: 1px solid var(--line); border-radius: 10px; background: var(--card-soft);
       padding: 12px 14px;
     }
     .sched-context-row { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; margin-bottom: 10px; }
     .sched-context-label { color: var(--muted); font-size: 12px; }
-    .sched-context { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+    .sched-context { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
     .sched-form-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
     .sched-frequency { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
     .radio-option {
@@ -191,7 +223,7 @@
     .schedule-hints { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 7px; }
     .schedule-list-head {
       display: flex; align-items: center; gap: 10px; justify-content: space-between;
-      margin: 18px 0 8px;
+      margin: 16px 0 8px;
     }
     .schedule-list-head h2 {
       margin: 0; font-size: 14px; font-weight: 650; font-family: inherit;
@@ -200,7 +232,7 @@
     .schedule-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 9px; }
     .schedule-item {
       display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
-      border: 1px solid var(--line); border-radius: 10px; background: #fbfdfb; padding: 11px 13px;
+      border: 1px solid var(--line); border-radius: 10px; background: var(--card-soft); padding: 11px 13px;
     }
     .schedule-info { flex: 1 1 360px; min-width: 0; }
     .schedule-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -220,14 +252,14 @@
     .schedule-actions button { min-height: 31px; padding: 5px 11px; }
 
     /* ── 站点模块 ─────────────────────────── */
-    main { max-width: 1120px; margin: 18px auto 56px; padding: 0 28px; }
+    main { max-width: 1120px; margin: 16px auto 52px; padding: 0 28px; }
     .module {
       background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
-      box-shadow: var(--shadow); margin-bottom: 20px; overflow: hidden;
+      box-shadow: var(--shadow); margin-bottom: 16px; overflow: hidden;
     }
     .module-head {
       display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
-      padding: 16px 20px 12px; border-bottom: 1px solid var(--line);
+      padding: 14px 18px 11px; border-bottom: 1px solid var(--line);
     }
     .module-title {
       font-family: Georgia, "Songti SC", "Noto Serif SC", "SimSun", serif;
@@ -238,20 +270,59 @@
       border: 1px solid var(--moss); color: var(--moss); background: var(--moss-tint);
       border-radius: 999px; padding: 2px 10px; font-size: 12px; font-weight: 600;
     }
-    .chips { display: flex; gap: 8px; flex-wrap: wrap; padding: 12px 20px 4px; }
+    .chips { display: flex; gap: 7px; flex-wrap: wrap; padding: 10px 18px 4px; }
     .chip {
       border: 1px solid var(--field-line); background: var(--field-bg); color: var(--ink);
       border-radius: 999px; padding: 3px 13px; font-size: 12.5px; cursor: pointer;
     }
     .chip:hover { border-color: var(--moss); }
     .chip.active { background: var(--moss); border-color: var(--moss); color: #fff; }
-    .table-wrap { padding: 10px 20px 18px; overflow-x: auto; }
-    table { width: 100%; border-collapse: collapse; font-size: 13px; }
-    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #eef2ee; }
+    .table-wrap {
+      padding: 8px 18px 16px; overflow-x: auto; overscroll-behavior-x: contain;
+      scrollbar-width: thin;
+    }
+    table { width: 100%; min-width: 680px; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 7px 9px; border-bottom: 1px solid var(--line-soft); }
     th { color: var(--muted); font-weight: 600; font-size: 12px; white-space: nowrap; }
-    tbody tr:hover { background: #f7faf8; }
+    tr.group-head td {
+      padding: 9px 10px; border-top: 1px solid var(--line); border-bottom-color: var(--line);
+      background: #f6f9f6; color: var(--muted); font-size: 12px; line-height: 1.5;
+      overflow-wrap: anywhere;
+    }
+    tbody tr.group-head:first-child td { border-top: none; }
+    tr.column-head th { background: #fcfdfc; border-top: 1px solid var(--line-soft); }
+    tr.empty-row td { color: var(--muted); padding: 13px 10px; }
+    tbody tr:not(.group-head):not(.column-head):hover { background: #f7faf7; }
     tbody tr:last-child td { border-bottom: none; }
     td.num { text-align: right; }
+
+    /* 商品详情：按需展开，内容只按文本渲染 */
+    .item-cell { min-width: 220px; }
+    .item-detail > summary {
+      display: flex; align-items: center; gap: 6px; flex-wrap: wrap; width: fit-content; cursor: pointer;
+      list-style: none; color: var(--ink); font-weight: 600;
+    }
+    .item-detail > summary::-webkit-details-marker { display: none; }
+    .item-detail > summary::before {
+      content: "▸"; flex: none; color: var(--moss); font-size: 11px; font-weight: 700;
+    }
+    .item-detail[open] > summary::before { content: "▾"; }
+    .item-detail .detail-cue {
+      flex: none; border: 1px solid #b7cabf; border-radius: 999px; padding: 0 6px;
+      color: var(--moss); background: var(--moss-tint); font-size: 10.5px; font-weight: 600;
+      line-height: 1.55;
+    }
+    .detail-list {
+      display: grid; gap: 4px; min-width: 190px; margin: 8px 0 2px; padding: 8px 9px;
+      border: 1px solid var(--line); border-left: 3px solid var(--moss); border-radius: 7px;
+      background: var(--moss-tint);
+    }
+    .detail-pair {
+      display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 3px 9px;
+      align-items: baseline; font-size: 12px; line-height: 1.45;
+    }
+    .detail-pair dt { color: var(--muted); white-space: nowrap; }
+    .detail-pair dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
 
     /* 价签：带背板边框的数值块（像农产品市场的价签） */
     .price-tag {
@@ -289,25 +360,33 @@
     .toast.show { opacity: 1; }
 
     @media (max-width: 640px) {
-      header { padding: 18px 16px 20px; }
-      header .wrap { flex-direction: column; align-items: flex-start; }
-      .status-row { margin-left: 0; }
-      .toolbar { margin: 14px 12px 0; padding: 0 12px; }
-      .tabs { padding: 0 4px; }
-      .controls { align-items: stretch; padding: 12px; }
+      header { padding: 16px 0 17px; }
+      header .wrap { flex-direction: column; align-items: flex-start; gap: 12px; padding: 0 16px; }
+      header h1 { font-size: 21px; }
+      .status-row { margin-left: 0; gap: 6px; }
+      .pill { padding: 3px 9px; }
+      .toolbar { margin: 12px 10px 0; }
+      .tabs { padding: 0 8px; }
+      .controls { align-items: stretch; padding: 11px 12px 12px; }
       .controls .field { width: 100%; }
       .controls .field input, .controls .field select { flex: 1; min-width: 0; }
+      .controls .limit-options {
+        width: 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;
+      }
+      .controls .limit-options .field { width: 100%; min-width: 0; min-height: 40px; padding: 5px 8px; }
+      .controls .limit-options .limit-field input { flex: 0 0 44px; width: 44px; }
+      .runtime-section { margin-top: 12px; padding: 0 10px; }
       .history-toggle { justify-content: center; width: 100%; min-height: 40px; }
       #refresh-btn { flex: 1 1 120px; min-height: 40px; }
-      #crawl-btn { margin-left: 0; width: 100%; }
-      .history-panel { align-items: stretch; padding: 12px; }
+      #crawl-btn { margin-left: 0; width: 100%; min-height: 40px; }
+      .history-panel { align-items: stretch; padding: 11px 12px 12px; }
       .history-panel .field { width: 100%; }
       .history-panel .field input { width: 100%; min-width: 0; }
       .history-panel .secondary-btn, .history-panel .primary-btn { flex: 1 1 120px; min-height: 38px; }
-      .schedule-section { margin-top: 14px; padding: 0 12px; }
+      .schedule-section { margin-top: 12px; padding: 0 10px; }
       .schedule-panel > summary { padding: 12px 14px; }
       .schedule-summary-hint { flex: 1 1 140px; text-align: right; }
-      .schedule-body { padding: 12px 13px 15px; }
+      .schedule-body { padding: 12px 12px 14px; }
       .sched-form-row { align-items: stretch; }
       .sched-frequency { width: 100%; }
       .radio-option { flex: 1 1 120px; justify-content: center; min-height: 40px; }
@@ -319,10 +398,29 @@
       .schedule-info { flex-basis: 100%; }
       .schedule-actions { width: 100%; margin-left: 0; }
       .schedule-actions button { flex: 1; min-height: 38px; }
-      main { margin: 16px 12px 44px; padding: 0; }
-      .result-notice { width: calc(100% - 24px); }
-      .table-wrap { padding: 8px 12px 14px; }
-      #more-btn { min-height: 40px; }
+      main { margin: 14px 10px 42px; padding: 0; }
+      .result-notice { width: calc(100% - 20px); }
+      .module-head { padding: 13px 14px 10px; gap: 8px 12px; }
+      .module-title { font-size: 18px; }
+      .module-head .module-meta { flex-basis: 100%; }
+      .chips { padding: 10px 14px 4px; }
+      .table-wrap { padding: 7px 10px 13px; }
+      .item-cell { min-width: 200px; }
+      .detail-list { min-width: 0; width: 100%; }
+      .table-wrap tr.column-head th:first-child,
+      .table-wrap tbody td:first-child:not([colspan]) {
+        position: sticky; left: 0; z-index: 1; background: var(--card);
+        box-shadow: 1px 0 0 var(--line);
+      }
+      .table-wrap tr.column-head th:first-child { z-index: 2; background: #fcfdfc; }
+      .table-wrap tbody tr:not(.group-head):not(.column-head):hover td:first-child:not([colspan]) {
+        background: inherit;
+      }
+      #more-btn { min-height: 40px; padding-inline: 24px; }
+    }
+    @media (max-width: 360px) {
+      .controls .limit-options { grid-template-columns: 1fr; }
+      .schedule-summary-hint { flex-basis: 100%; text-align: left; }
     }
   </style>
 </head>
@@ -353,6 +451,20 @@
         <label for="province">省份</label>
         <select id="province"><option value="">全国</option></select>
       </span>
+      <span class="limit-options" id="crawl-limit-options" hidden>
+        <label class="field limit-field" for="max-pages">
+          <span class="field-label">翻页上限</span>
+          <input id="max-pages" type="number" min="1" max="100" step="1" value="1"
+            inputmode="numeric" autocomplete="off" title="肉交所翻页上限：1–100 页，默认 1">
+          <span class="field-unit" aria-hidden="true">页</span>
+        </label>
+        <label class="field limit-field" for="max-details">
+          <span class="field-label">详情条数</span>
+          <input id="max-details" type="number" min="0" max="100" step="1" value="0"
+            inputmode="numeric" autocomplete="off" title="肉交所详情条数：0–100 条，默认 0">
+          <span class="field-unit" aria-hidden="true">条</span>
+        </label>
+      </span>
       <span class="hint" id="grab-hint">先选一个站点</span>
       <label class="history-toggle" for="history-toggle">
         <input id="history-toggle" type="checkbox" aria-controls="history-panel">
@@ -380,6 +492,9 @@
       <span class="form-error" id="history-error" role="alert" aria-live="polite"></span>
     </div>
   </div>
+
+  <!-- 运行状态区预留：后续运行状态模块可在此挂载 -->
+  <section class="runtime-section" id="runtime-section" aria-label="运行状态" hidden></section>
 
   <section class="schedule-section" aria-label="采集计划">
     <details class="schedule-panel" id="schedule-panel">
@@ -457,6 +572,20 @@
 
     const SITE_NAMES = { cnhnb: '惠农网', roujiaosuo: '肉交所' };
     const SITE_UNITS = { cnhnb: '元/斤', roujiaosuo: '元/吨' };
+    const DETAIL_LABELS = {
+      title: '标题', name: '名称', price: '价格', unit: '单位', quantity: '数量',
+      warehouse: '仓库', origin: '产地', place: '产地', address: '地址',
+      address_detail: '详细地址', category: '品类', cate_name: '分类',
+      spec: '规格', specification: '规格', brand: '品牌', company: '商家',
+      seller: '商家', phone: '电话', date: '日期', updated_at: '更新时间',
+      description: '描述', content: '内容', remark: '备注', url: '链接',
+    };
+    const DETAIL_KEY_ORDER = [
+      'title', 'name', 'price', 'unit', 'quantity', 'warehouse', 'origin',
+      'place', 'address', 'address_detail', 'category', 'cate_name', 'spec',
+      'specification', 'brand', 'company', 'seller', 'phone', 'date',
+      'updated_at', 'description', 'content', 'remark', 'url',
+    ];
 
     let sites = [];          // [{site, categories, provinces}]
     let results = [];        // 抓取结果
@@ -466,6 +595,10 @@
     let currentMode = 'latest';
     let appliedHistory = { url: '', from: '', until: '' };
     let schedulesCreating = false;
+    const ROUJIAOSUO_SITE = 'roujiaosuo';
+    const limitOptions = $('#crawl-limit-options');
+    const maxPagesInput = $('#max-pages');
+    const maxDetailsInput = $('#max-details');
 
     function toast(msg) {
       const t = $('#toast');
@@ -480,6 +613,42 @@
       if (className) node.className = className;
       if (text != null) node.textContent = text;
       return node;
+    }
+
+    function clearLimitValidity(input) {
+      input.setCustomValidity('');
+      input.removeAttribute('aria-invalid');
+    }
+
+    function validateLimit(input, min, max, label) {
+      const raw = input.value.trim();
+      const value = Number(raw);
+      if (raw === '' || !Number.isFinite(value) || !Number.isInteger(value) || value < min || value > max) {
+        const message = label + '需为 ' + min + '–' + max + ' 的整数';
+        input.setCustomValidity(message);
+        input.setAttribute('aria-invalid', 'true');
+        return { input, error: message };
+      }
+      input.setCustomValidity('');
+      input.removeAttribute('aria-invalid');
+      return { value };
+    }
+
+    function readRoujiaosuoLimits() {
+      const pages = validateLimit(maxPagesInput, 1, 100, '翻页上限');
+      const details = validateLimit(maxDetailsInput, 0, 100, '详情条数');
+      if (pages.error) return pages;
+      if (details.error) return details;
+      return { maxPages: pages.value, maxDetails: details.value };
+    }
+
+    function applyRoujiaosuoLimits(body) {
+      if (currentSite !== ROUJIAOSUO_SITE) return null;
+      const limits = readRoujiaosuoLimits();
+      if (limits.error) return limits;
+      body.max_pages = limits.maxPages;
+      body.max_details = limits.maxDetails;
+      return null;
     }
 
     async function responseError(response, fallback) {
@@ -554,6 +723,14 @@
         sel.appendChild(o);
       }
 
+      // 肉交所抓取范围仅在该站点显示
+      const showLimits = Boolean(src) && currentSite === ROUJIAOSUO_SITE;
+      limitOptions.hidden = !showLimits;
+      if (!showLimits) {
+        clearLimitValidity(maxPagesInput);
+        clearLimitValidity(maxDetailsInput);
+      }
+
       // 抓取按钮
       const btn = $('#crawl-btn');
       btn.disabled = !src || crawling;
@@ -567,6 +744,13 @@
       updateScheduleContext();
     });
     $('#province').addEventListener('change', updateScheduleContext);
+    for (const input of [maxPagesInput, maxDetailsInput]) {
+      input.addEventListener('input', () => {
+        clearLimitValidity(input);
+        setScheduleFormError('');
+        updateScheduleContext();
+      });
+    }
 
     /* ── 抓取 ── */
     async function doCrawl() {
@@ -580,6 +764,12 @@
       }
       if (province === '__all__') body.all_provinces = true;
       else if (province) body.province = province;
+      const limitError = applyRoujiaosuoLimits(body);
+      if (limitError) {
+        toast(limitError.error);
+        limitError.input.focus();
+        return;
+      }
 
       const btn = $('#crawl-btn');
       crawling = true;
@@ -921,17 +1111,17 @@
         const items = (f.price_list?.Value || []).filter(it => !activeCat || String(it.cate_name) === activeCat);
         const avg = f.avg_price?.Value;
         rows += `
-          <tr class="group-head"><td colspan="6" style="color:var(--muted);font-size:12px">
+          <tr class="group-head"><td colspan="6">
             ${esc(f.category?.Value || '')} · ${esc(r.URL)} · 均价
             ${avg != null ? `<span class="price-tag main">${fmt(avg)}</span>` : '—'}
             ${resultMetaMarkup(r, f)}
           </td></tr>`;
         if (!items.length) {
-          rows += `<tr><td colspan="6" style="color:var(--muted)">没有「${esc(activeCat || '该品种')}」的明细</td></tr>`;
+          rows += `<tr class="empty-row"><td colspan="6">没有「${esc(activeCat || '该品种')}」的明细</td></tr>`;
           continue;
         }
-        rows += `<tr>
-          <th style="border-top:1px solid var(--line)">产地</th><th>品类</th>
+        rows += `<tr class="column-head">
+          <th>产地</th><th>品类</th>
           <th class="num">均价</th><th class="num">最低</th><th class="num">最高</th><th>涨跌</th></tr>`;
         const sorted = [...items].sort((a, b) => (b.avg_price || 0) - (a.avg_price || 0));
         for (const it of sorted) {
@@ -951,25 +1141,76 @@
       return `<table>${rows}</table>`;
     }
 
+    function detailValueText(value) {
+      if (value == null) return '';
+      if (typeof value === 'string') return value.trim();
+      if (typeof value === 'number') return Number.isFinite(value) ? String(value) : '';
+      if (typeof value === 'boolean') return value ? '是' : '否';
+      if (Array.isArray(value)) return value.map(detailValueText).filter(Boolean).join('、');
+      if (typeof value === 'object') {
+        try {
+          return JSON.stringify(value) || '';
+        } catch {
+          return '';
+        }
+      }
+      return String(value).trim();
+    }
+
+    function detailEntries(detail) {
+      if (detail == null) return [];
+      if (typeof detail !== 'object' || Array.isArray(detail)) {
+        const value = detailValueText(detail);
+        return value ? [['详情', value]] : [];
+      }
+      const keys = [];
+      for (const key of DETAIL_KEY_ORDER) {
+        if (Object.prototype.hasOwnProperty.call(detail, key)) keys.push(key);
+      }
+      for (const key of Object.keys(detail)) {
+        if (!keys.includes(key)) keys.push(key);
+      }
+      const entries = [];
+      for (const key of keys) {
+        const value = detailValueText(detail[key]);
+        if (value) entries.push([DETAIL_LABELS[key] || key, value]);
+      }
+      return entries;
+    }
+
+    function detailMarkup(name, entries) {
+      const fields = entries.map(([label, value]) =>
+        `<div class="detail-pair"><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`
+      ).join('');
+      return `<details class="item-detail">
+        <summary><span>${esc(name)}</span><span class="detail-cue">详情</span></summary>
+        <dl class="detail-list">${fields}</dl>
+      </details>`;
+    }
+
     function mallRows(list) {
       let rows = '';
       for (const r of list) {
         const f = r.Fields || {};
         const items = f.item_list?.Value || [];
-        rows += `<tr class="group-head"><td colspan="5" style="color:var(--muted);font-size:12px">
+        rows += `<tr class="group-head"><td colspan="5">
           共 ${esc(f.total?.Value ?? items.length)} 件商品 · ${esc(r.URL)}
           ${resultMetaMarkup(r, f)}
         </td></tr>`;
         if (!items.length) {
-          rows += `<tr><td colspan="5" style="color:var(--muted)">无商品明细</td></tr>`;
+          rows += `<tr class="empty-row"><td colspan="5">无商品明细</td></tr>`;
           continue;
         }
-        rows += `<tr>
-          <th style="border-top:1px solid var(--line)">商品</th><th>产地</th>
+        rows += `<tr class="column-head">
+          <th>商品</th><th>产地</th>
           <th class="num">价格</th><th>数量</th><th>仓库</th></tr>`;
         for (const it of items) {
+          const details = detailEntries(it.detail);
+          const nameCell = details.length
+            ? detailMarkup(it.name, details)
+            : esc(it.name);
           rows += `<tr>
-            <td>${esc(it.name)}</td>
+            <td class="item-cell">${nameCell}</td>
             <td>${esc(it.origin)}</td>
             <td class="num"><span class="price-tag">${fmt(it.price)}</span></td>
             <td>${esc(it.quantity)}</td>
@@ -1009,9 +1250,15 @@
       const provinceLabel = selectedProvince === '__all__'
         ? '全部省份'
         : (selectedProvince || '全国');
-      context.textContent =
+      let contextText =
         (SITE_NAMES[currentSite] || currentSite) +
         ' · 品种「' + (category || '默认品种') + '」 · ' + provinceLabel;
+      if (currentSite === ROUJIAOSUO_SITE) {
+        contextText +=
+          ' · 翻页 ' + (maxPagesInput.value.trim() || '—') + ' 页' +
+          ' · 详情 ' + (maxDetailsInput.value.trim() || '—') + ' 条';
+      }
+      context.textContent = contextText;
       submit.disabled = schedulesCreating;
     }
 
@@ -1046,6 +1293,12 @@
       const body = { site: currentSite, category };
       if (selectedProvince === '__all__') body.all_provinces = true;
       else if (selectedProvince) body.province = selectedProvince;
+      const limitError = applyRoujiaosuoLimits(body);
+      if (limitError) {
+        setScheduleFormError(limitError.error);
+        limitError.input.focus();
+        return;
+      }
 
       const selectedKind = document.querySelector('input[name="sched-kind"]:checked');
       const kind = selectedKind ? selectedKind.value : 'every';

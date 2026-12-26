@@ -51,17 +51,32 @@ func main() {
 		searchFlag   = flag.String("search", "", "按中文名模糊搜索品种并列出")
 		saveFlag     = flag.Bool("save", false, "抓取结果写入 SQLite")
 		interactive  = flag.Bool("interactive", false, "进入交互菜单")
+		maxPages     = flag.Int("max-pages", 0, "肉交所列表最多遍历页数")
+		maxDetails   = flag.Int("max-details", 0, "肉交所列表最多遍历商品详情数")
 	)
 	flag.Usage = usage
 	flag.Parse()
 
-	ctx := context.Background()
+	if *maxPages < 0 || *maxPages > 100 || *maxDetails < 0 || *maxDetails > 100 {
+		fmt.Fprintln(os.Stderr, "--max-pages 和 --max-details 必须在 0 到 100 之间")
+		os.Exit(2)
+	}
+
+	traversal := model.Traversal{
+		MaxPages:   *maxPages,
+		MaxDetails: *maxDetails,
+	}
+	ctx := orchestrator.WithTraversal(context.Background(), traversal)
 
 	switch {
 	case *searchFlag != "":
 		searchAndPrint(*searchFlag)
 	case *urlFlag != "":
-		fetchAndShow(ctx, *urlFlag, *saveFlag)
+		if err := traversal.Validate(*urlFlag, task.DefaultFields(*urlFlag)); err != nil {
+			fmt.Fprintln(os.Stderr, "无效的遍历参数:", err)
+			os.Exit(2)
+		}
+		fetchAndShow(ctx, *urlFlag, *saveFlag, traversal)
 	case *allProv || *provinceFlag != "" || *categoryFlag != "":
 		urls := task.Expand(model.CrawlRequest{
 			Site:     *siteFlag,
@@ -73,9 +88,15 @@ func main() {
 			fmt.Fprintln(os.Stderr, "没有匹配的抓取目标，请检查 --site/--province/--category 参数")
 			os.Exit(1)
 		}
+		for _, u := range urls {
+			if err := traversal.Validate(u, task.DefaultFields(u)); err != nil {
+				fmt.Fprintln(os.Stderr, "无效的遍历参数:", err)
+				os.Exit(2)
+			}
+		}
 		crawl(ctx, urls, *saveFlag)
 	case *interactive:
-		interactiveMenu(ctx)
+		interactiveMenu(ctx, traversal)
 	default:
 		flag.Usage()
 	}
@@ -151,6 +172,7 @@ func crawl(ctx context.Context, urls []string, save bool) {
 	var wg sync.WaitGroup
 	results := make(chan string, len(urls))
 	limiter := middleware.NewRateLimiter(2*time.Second, task.SiteKey)
+	ctx = orchestrator.WithPageLimiter(ctx, limiter.Wait)
 
 	for i, u := range urls {
 		wg.Add(1)
@@ -201,7 +223,11 @@ func crawl(ctx context.Context, urls []string, save bool) {
 }
 
 // fetchAndShow 抓取单个 URL 并展示结果。
-func fetchAndShow(ctx context.Context, targetURL string, save bool) {
+func fetchAndShow(ctx context.Context, targetURL string, save bool, traversal model.Traversal) {
+	if err := traversal.Validate(targetURL, task.DefaultFields(targetURL)); err != nil {
+		fmt.Printf("❌ 无效的遍历参数: %v\n", err)
+		return
+	}
 	fmt.Printf("\n═══ 抓取: %s ═══\n", targetURL)
 
 	result, err := execute(ctx, targetURL)
@@ -307,7 +333,7 @@ func printValue(v any, indent string) {
 }
 
 // interactiveMenu 提供简单的交互式站点选择菜单。
-func interactiveMenu(ctx context.Context) {
+func interactiveMenu(ctx context.Context, traversal model.Traversal) {
 	reader := bufio.NewReader(os.Stdin)
 	for {
 		fmt.Println("\n═══ Fetcher 交互菜单 ═══")
@@ -322,11 +348,11 @@ func interactiveMenu(ctx context.Context) {
 		line, _ := reader.ReadString('\n')
 		switch strings.TrimSpace(line) {
 		case "1":
-			fetchAndShow(ctx, "https://www.cnhnb.com/hangqing/cdlist-2000586-0-0-0-0-1/", false)
+			fetchAndShow(ctx, "https://www.cnhnb.com/hangqing/cdlist-2000586-0-0-0-0-1/", false, traversal)
 		case "2":
-			fetchAndShow(ctx, "https://www.cnhnb.com/hangqing/cdlist-2000586-0-20-0-0-1/", false)
+			fetchAndShow(ctx, "https://www.cnhnb.com/hangqing/cdlist-2000586-0-20-0-0-1/", false, traversal)
 		case "3":
-			fetchAndShow(ctx, "https://www.roujiaosuo.com/mall/search.php?catid=0&chandi=0&cangku=3&minprice=0&maxprice=0", false)
+			fetchAndShow(ctx, "https://www.roujiaosuo.com/mall/search.php?catid=0&chandi=0&cangku=3&minprice=0&maxprice=0", false, traversal)
 		case "4":
 			fmt.Print("输入品种关键词: ")
 			q, _ := reader.ReadString('\n')
@@ -334,7 +360,7 @@ func interactiveMenu(ctx context.Context) {
 		case "5":
 			fmt.Print("请输入完整 URL: ")
 			u, _ := reader.ReadString('\n')
-			fetchAndShow(ctx, strings.TrimSpace(u), false)
+			fetchAndShow(ctx, strings.TrimSpace(u), false, traversal)
 		case "0":
 			fmt.Println("再见")
 			return

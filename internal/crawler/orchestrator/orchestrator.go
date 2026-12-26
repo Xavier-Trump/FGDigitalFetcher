@@ -64,6 +64,17 @@ func New(httpFetcher fetcher.Fetcher, browserFetcher fetcher.Fetcher, pipe *pipe
 // 返回非 nil error；提取整体失败时返回 nil error，并将错误写入 result.Errors；
 // Pipeline 错误也只写入 result.Errors。
 func (o *Orchestrator) Execute(ctx context.Context, url string, fields []string) (*model.ScrapeResult, error) {
+	options, _ := ctx.Value(traversalKey{}).(model.Traversal)
+	if err := options.Validate(url, fields); err != nil {
+		return &model.ScrapeResult{URL: url, Timestamp: time.Now()}, err
+	}
+	if options.Enabled() {
+		return o.traverse(ctx, url, fields, options)
+	}
+	return o.executePage(ctx, url, fields)
+}
+
+func (o *Orchestrator) executePage(ctx context.Context, url string, fields []string) (*model.ScrapeResult, error) {
 	result := &model.ScrapeResult{
 		URL:    url,
 		Fields: map[string]model.FieldResult{},

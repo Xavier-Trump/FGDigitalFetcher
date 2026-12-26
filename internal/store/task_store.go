@@ -12,7 +12,20 @@ import (
 
 // EnqueueTask 入队一个新任务，返回生成的任务 ID。
 func (s *SQLiteStore) EnqueueTask(ctx context.Context, t *model.Task) (int64, error) {
-	return enqueueTask(ctx, s.db, t)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, fmt.Errorf("begin enqueue task: %w", err)
+	}
+	defer tx.Rollback()
+
+	id, err := enqueueTask(ctx, tx, t)
+	if err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, fmt.Errorf("commit enqueue task: %w", err)
+	}
+	return id, nil
 }
 
 type taskWriter interface {
@@ -36,19 +49,29 @@ func enqueueTask(ctx context.Context, db taskWriter, t *model.Task) (int64, erro
 	if err != nil {
 		return 0, fmt.Errorf("last insert id: %w", err)
 	}
+	if t.Traversal.Enabled() {
+		if _, err := db.ExecContext(ctx, `
+			INSERT INTO task_options (task_id, max_pages, max_details)
+			VALUES (?, ?, ?)`,
+			id, t.MaxPages, t.MaxDetails); err != nil {
+			return 0, fmt.Errorf("enqueue task options: %w", err)
+		}
+	}
 	return id, nil
 }
 
-const selectTask = `SELECT id, url, fields_json, status, priority,
-       COALESCE(result_id, 0), COALESCE(error_msg, ''), created_at, updated_at,
-       COALESCE((SELECT schedule_id FROM scheduled_tasks WHERE task_id = tasks.id), 0)
- FROM tasks`
+const selectTask = `SELECT tasks.id, tasks.url, tasks.fields_json, tasks.status, tasks.priority,
+       COALESCE(tasks.result_id, 0), COALESCE(tasks.error_msg, ''), tasks.created_at, tasks.updated_at,
+       COALESCE((SELECT schedule_id FROM scheduled_tasks WHERE task_id = tasks.id), 0),
+       COALESCE(task_options.max_pages, 0), COALESCE(task_options.max_details, 0)
+ FROM tasks
+ LEFT JOIN task_options ON task_options.task_id = tasks.id`
 
 // ListTasks 按状态查询任务，按 priority DESC、id ASC 排序。
 func (s *SQLiteStore) ListTasks(ctx context.Context, status model.TaskStatus, limit int) ([]*model.Task, error) {
 	rows, err := s.db.QueryContext(ctx, selectTask+`
-		WHERE status = ?
-		ORDER BY priority DESC, id ASC
+		WHERE tasks.status = ?
+		ORDER BY tasks.priority DESC, tasks.id ASC
 		LIMIT ?`, string(status), limit)
 	if err != nil {
 		return nil, fmt.Errorf("list tasks: %w", err)
@@ -68,7 +91,7 @@ func (s *SQLiteStore) ListTasks(ctx context.Context, status model.TaskStatus, li
 
 // GetTask 查询单个任务，不存在时返回 (nil, nil)。
 func (s *SQLiteStore) GetTask(ctx context.Context, id int64) (*model.Task, error) {
-	row := s.db.QueryRowContext(ctx, selectTask+` WHERE id = ?`, id)
+	row := s.db.QueryRowContext(ctx, selectTask+` WHERE tasks.id = ?`, id)
 	return scanTask(row)
 }
 
@@ -111,8 +134,10 @@ func scanTask(row scanner) (*model.Task, error) {
 		errMsg         string
 		createdAt      time.Time
 		updatedAt      time.Time
+		maxPages       int
+		maxDetails     int
 	)
-	if err := row.Scan(&id, &url, &fieldsJSON, &status, &priority, &resultID, &errMsg, &createdAt, &updatedAt, &scheduleID); err != nil {
+	if err := row.Scan(&id, &url, &fieldsJSON, &status, &priority, &resultID, &errMsg, &createdAt, &updatedAt, &scheduleID, &maxPages, &maxDetails); err != nil {
 		if err == sql.ErrNoRows {
 			return nil, nil
 		}
@@ -129,6 +154,10 @@ func scanTask(row scanner) (*model.Task, error) {
 		ErrorMsg:   errMsg,
 		CreatedAt:  createdAt,
 		UpdatedAt:  updatedAt,
+		Traversal: model.Traversal{
+			MaxPages:   maxPages,
+			MaxDetails: maxDetails,
+		},
 	}
 	if err := json.Unmarshal([]byte(fieldsJSON), &t.Fields); err != nil {
 		return nil, fmt.Errorf("unmarshal fields: %w", err)
@@ -162,6 +191,11 @@ func (s *SQLiteStore) CommitResult(ctx context.Context, taskID int64, result *mo
 	}
 	if n != 1 {
 		return 0, fmt.Errorf("task %d no longer active or URL mismatch", taskID)
+	}
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE task_options SET checkpoint = NULL
+		WHERE task_id = ?`, taskID); err != nil {
+		return 0, fmt.Errorf("clear task traversal checkpoint: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
 		return 0, err

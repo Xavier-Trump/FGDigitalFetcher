@@ -14,6 +14,7 @@ import (
 
 	"github.com/Xavier-Trump/FGDigitalFetcher/config"
 	"github.com/Xavier-Trump/FGDigitalFetcher/internal/crawler/middleware"
+	"github.com/Xavier-Trump/FGDigitalFetcher/internal/crawler/orchestrator"
 	"github.com/Xavier-Trump/FGDigitalFetcher/internal/model"
 	"github.com/Xavier-Trump/FGDigitalFetcher/internal/store"
 )
@@ -177,7 +178,7 @@ func (s *Scheduler) execute(ctx context.Context, t *model.Task) {
 
 // 周期任务每轮都采样；手动任务只有缓存覆盖全部请求字段时才复用。
 func (s *Scheduler) runTask(ctx context.Context, t *model.Task) (bool, error) {
-	if t.ScheduleID == 0 {
+	if t.ScheduleID == 0 && !t.Traversal.Enabled() {
 		id, err := s.cachedResultID(ctx, t)
 		if err != nil {
 			return false, err
@@ -188,6 +189,11 @@ func (s *Scheduler) runTask(ctx context.Context, t *model.Task) (bool, error) {
 	}
 	if err := s.limiter.Wait(ctx, t.URL); err != nil {
 		return false, err
+	}
+	if t.Traversal.Enabled() {
+		ctx = orchestrator.WithTraversal(ctx, t.Traversal)
+		ctx = orchestrator.WithCheckpoint(ctx, s.store, t.ID)
+		ctx = orchestrator.WithPageLimiter(ctx, s.limiter.Wait)
 	}
 	result, err := s.exec.Execute(ctx, t.URL, t.Fields)
 	if err != nil {
@@ -208,7 +214,7 @@ func (s *Scheduler) cachedResultID(ctx context.Context, t *model.Task) (int64, e
 		return 0, err
 	}
 	cached, err := s.store.GetResultByURL(ctx, t.URL)
-	if err != nil || validateResult(cached, t.Fields) != nil {
+	if err != nil || validateResult(cached, t.Fields) != nil || cached.Metadata.PagesFetched > 1 || cached.Metadata.DetailsFetched > 0 {
 		return 0, err
 	}
 	return s.store.GetResultIDByURL(ctx, t.URL)

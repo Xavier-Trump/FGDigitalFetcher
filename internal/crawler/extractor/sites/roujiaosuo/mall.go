@@ -8,6 +8,7 @@ package roujiaosuo
 
 import (
 	"fmt"
+	"math"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -52,7 +53,157 @@ type RoujiaosuoMallExtractor struct {
 // Match 判断 URL 是否属于肉交所商城搜索页。
 // 精确匹配 /mall/search，覆盖所有 cangku（仓库地区）筛选组合。
 func (e *RoujiaosuoMallExtractor) Match(rawURL string) bool {
-	return strings.Contains(rawURL, "roujiaosuo.com/mall/search")
+	u, err := parseRoujiaosuoPublicURL(rawURL)
+	return err == nil && u.EscapedPath() == "/mall/search.php"
+}
+
+const (
+	roujiaosuoCanonicalHost = "www.roujiaosuo.com"
+	roujiaosuoApexHost      = "roujiaosuo.com"
+)
+
+var roujiaosuoProductPathRe = regexp.MustCompile(`^/mall/show/[0-9]+/$`)
+
+// parseRoujiaosuoPublicURL 只接受肉交所公开页面的规范 URL。
+func parseRoujiaosuoPublicURL(rawURL string) (*url.URL, error) {
+	rawURL = strings.TrimSpace(rawURL)
+	if rawURL == "" {
+		return nil, fmt.Errorf("URL 不能为空")
+	}
+	if strings.ContainsAny(rawURL, "\\\r\n\t") {
+		return nil, fmt.Errorf("URL 包含非法字符")
+	}
+
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return nil, fmt.Errorf("解析 URL %q: %w", rawURL, err)
+	}
+	if !u.IsAbs() || u.Opaque != "" {
+		return nil, fmt.Errorf("URL 必须是完整地址")
+	}
+	if !strings.EqualFold(u.Scheme, "http") && !strings.EqualFold(u.Scheme, "https") {
+		return nil, fmt.Errorf("不支持的 URL scheme %q", u.Scheme)
+	}
+	if u.User != nil {
+		return nil, fmt.Errorf("URL 不允许包含用户信息")
+	}
+	if u.Port() != "" {
+		return nil, fmt.Errorf("URL 不允许指定端口")
+	}
+
+	switch strings.ToLower(u.Hostname()) {
+	case roujiaosuoCanonicalHost, roujiaosuoApexHost:
+		return u, nil
+	default:
+		return nil, fmt.Errorf("非肉交所域名 %q", u.Host)
+	}
+}
+
+// NextPage 按页面字段中的总页数和当前页码构造下一页 URL。
+func (e *RoujiaosuoMallExtractor) NextPage(rawURL string, fields map[string]model.FieldResult) (string, error) {
+	u, err := parseRoujiaosuoPublicURL(rawURL)
+	if err != nil {
+		return "", err
+	}
+	if u.EscapedPath() != "/mall/search.php" {
+		return "", fmt.Errorf("不是肉交所商城搜索页: %s", u.EscapedPath())
+	}
+
+	totalPages, err := roujiaosuoPageCount(fields)
+	if err != nil {
+		return "", err
+	}
+
+	query, err := url.ParseQuery(u.RawQuery)
+	if err != nil {
+		return "", fmt.Errorf("解析查询参数: %w", err)
+	}
+	currentPage := 1
+	if rawPage, ok := query["page"]; ok {
+		if len(rawPage) != 1 {
+			return "", fmt.Errorf("page 参数必须且只能出现一次")
+		}
+		currentPage, err = strconv.Atoi(strings.TrimSpace(rawPage[0]))
+		if err != nil || currentPage < 1 {
+			return "", fmt.Errorf("无效页码 %q", rawPage[0])
+		}
+	}
+	if currentPage >= totalPages {
+		return "", nil
+	}
+
+	query.Set("page", strconv.Itoa(currentPage+1))
+	u.RawQuery = query.Encode()
+	u.Fragment = ""
+	u.RawFragment = ""
+	return u.String(), nil
+}
+
+func roujiaosuoPageCount(fields map[string]model.FieldResult) (int, error) {
+	field, ok := fields["pages"]
+	if !ok || field.Value == nil {
+		return 0, fmt.Errorf("缺少 pages 字段")
+	}
+
+	var pages int
+	switch value := field.Value.(type) {
+	case int:
+		pages = value
+	case int64:
+		if value > int64(^uint(0)>>1) || value < -int64(^uint(0)>>1)-1 {
+			return 0, fmt.Errorf("pages 超出整数范围: %v", value)
+		}
+		pages = int(value)
+	case float64:
+		if math.IsNaN(value) || math.IsInf(value, 0) || value != math.Trunc(value) ||
+			value < 0 || value > float64(int(^uint(0)>>1)) {
+			return 0, fmt.Errorf("无效 pages 字段: %v", value)
+		}
+		pages = int(value)
+	case string:
+		parsed, err := strconv.Atoi(strings.TrimSpace(value))
+		if err != nil {
+			return 0, fmt.Errorf("无效 pages 字段 %q: %w", value, err)
+		}
+		pages = parsed
+	default:
+		return 0, fmt.Errorf("无效 pages 字段类型 %T", value)
+	}
+	if pages < 0 {
+		return 0, fmt.Errorf("pages 不能为负数: %d", pages)
+	}
+	return pages, nil
+}
+
+// DetailURL 将同站商品链接解析为规范 URL，并拒绝外域、用户信息及非商品路径。
+func (e *RoujiaosuoMallExtractor) DetailURL(baseURL, href string) (string, error) {
+	base, err := parseRoujiaosuoPublicURL(baseURL)
+	if err != nil {
+		return "", fmt.Errorf("无效 baseURL: %w", err)
+	}
+	href = strings.TrimSpace(href)
+	if href == "" {
+		return "", fmt.Errorf("商品链接不能为空")
+	}
+	if strings.ContainsAny(href, "\\\r\n\t") {
+		return "", fmt.Errorf("商品链接包含非法字符")
+	}
+
+	ref, err := url.Parse(href)
+	if err != nil {
+		return "", fmt.Errorf("解析商品链接 %q: %w", href, err)
+	}
+	resolved := base.ResolveReference(ref)
+	if _, err := parseRoujiaosuoPublicURL(resolved.String()); err != nil {
+		return "", fmt.Errorf("无效商品链接: %w", err)
+	}
+	if !roujiaosuoProductPathRe.MatchString(resolved.EscapedPath()) {
+		return "", fmt.Errorf("不是肉交所商品路径: %s", resolved.EscapedPath())
+	}
+
+	resolved.Fragment = ""
+	resolved.RawFragment = ""
+	return resolved.String(), nil
 }
 
 // FetcherType 返回推荐抓取方式。

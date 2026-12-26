@@ -38,9 +38,20 @@ func (a *API) handleCreateSchedule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if len(task.Expand(req.CrawlRequest)) == 0 {
+	urls := task.Expand(req.CrawlRequest)
+	if len(urls) == 0 {
 		writeError(w, http.StatusBadRequest, "no urls matched the request")
 		return
+	}
+	for _, u := range urls {
+		fields := req.Fields
+		if len(fields) == 0 {
+			fields = task.DefaultFields(u)
+		}
+		if err := req.Traversal.Validate(u, fields); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid traversal: "+err.Error())
+			return
+		}
 	}
 
 	schedule := &model.Schedule{
