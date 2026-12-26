@@ -2,29 +2,29 @@
 
 > [简体中文](architecture.md) | English
 >
-> This document describes the implemented architecture, directory layout, contracts, data model, and operating boundaries from bounded traversal in v1.2 through the single-coordinator multi-worker design in v2.0. Future work is listed under Planned at the end.
+> This document covers the architecture, directory layout, contracts, data model, and operating limits from bounded traversal in v1.2 through the single-coordinator, multi-worker design in v2.0. See [Planned](#10-planned) for future work.
 
 ## 0. Positioning and Goals
 
-FGDigitalFetcher is a Go service for collecting public structured data from Huinong, Roujiaosuo, and a dynamic practice page. It runs as a single process by default and can also use one coordinator to dispatch page fetches to multiple workers.
+FGDigitalFetcher is a Go service that collects structured data from public pages on Huinong, Roujiaosuo, and a dynamic practice site. It runs as a single process by default and can also use one coordinator to dispatch page fetches to multiple workers.
 
-- **Single-node mode** uses the default `fetcherd` for scheduling, HTTP/browser retrieval, SQLite persistence, an HTTP API, and a local dashboard
-- **Distributed mode** has `fetcherd --distributed` exclusively own SQLite, scheduling, extraction, and archiving while `fetcherd worker` processes perform HTTP or browser retrieval
-- **Bounded list traversal** lets Roujiaosuo mall search pages use explicit page and detail limits. Service tasks persist their cursor in `task_options` and resume from the last completed boundary after restart
-- **Semantic fields** let callers request field names while selectors and site capabilities stay inside each Extractor
-- **Dual fetch modes** use `net/http` for server-rendered pages and local Edge/Chrome for dynamic pages with a request-specific readiness selector
-- **Collection operations** cover persistent schedules, successful history, failed-task requeue, current/history export, compressed page archives, offline replay, and per-site health signals
-- **Resource controls** combine site pacing, bounded retries, serialized browser access, in-memory page leases, and a single-coordinator boundary
+- **Single-node mode** runs scheduling, HTTP and browser fetching, SQLite persistence, the HTTP API, and the local dashboard in one `fetcherd` process.
+- **Distributed mode** centralizes scheduling, extraction, archiving, and SQLite writes in `fetcherd --distributed`. Multiple `fetcherd worker` processes fetch pages over HTTP or render them in a browser.
+- **Bounded list traversal** limits list pages and product details per starting URL on Roujiaosuo. Service tasks persist their progress in `task_options` and resume from the latest checkpoint after a restart.
+- **Semantic fields** let callers request data by field name. Each Extractor encapsulates its site's selectors and capabilities.
+- **Two fetch modes** cover server-rendered pages via `net/http` and dynamic pages via local Edge or Chrome with a per-request readiness selector.
+- **Collection operations** include persistent schedules, a history of successful samples, requeuing failed tasks, current and historical exports, compressed archives, offline replay, and site health monitoring.
+- **Resource controls** include per-site pacing, bounded retries, serialized access to each browser instance, and in-memory page leases managed by the coordinator.
 
-The current implementation spans the following versions.
+**Capabilities and limits by version**
 
 | Version | Implemented capability | Main boundary |
 |---------|------------------------|---------------|
 | v1.2 | Roujiaosuo paginated lists and merged details, with service-task checkpoints in `task_options.checkpoint` | Only Roujiaosuo `/mall/search.php`, with a limit of 100 for each counter |
-| v1.3 | `https://quotes.toscrape.com/scroll` integration, per-request browser wait selectors, and a dedicated tab for each fetch | One fetch executes at a time per browser instance |
+| v1.3 | [Dynamic practice page](https://quotes.toscrape.com/scroll), per-request wait selectors, and one dedicated tab per fetch | One active fetch per browser instance, first rendered batch only |
 | v1.4 | Optional gzip JSON page archives, retention cleanup, and `fetcher replay` | Archive files live outside SQLite, and replay uses no network or database |
 | v1.5 | Site collection quality, counts, and warnings exposed through `GET /api/status` for the dashboard | Health data is process-local memory |
-| v2.0 | One coordinator plus HTTP/browser workers, Bearer authentication, page leases, heartbeat, timeout reassignment, and stale-result rejection | Single-primary coordinator, leader election outside the current model, exclusive coordinator ownership of SQLite and archives |
+| v2.0 | HTTP and browser workers, Bearer authentication, leases, heartbeats, reassignment, and stale-reply rejection | One coordinator owns SQLite writes and the archive directory. No leader election. |
 
 ## 1. Architecture Overview
 
@@ -80,9 +80,9 @@ flowchart TB
     worker --> workerFetch
 ```
 
-In standalone mode, `fetcherd` wires local HTTP/Browser Fetchers, SQLite, and the Scheduler together. In distributed mode, the coordinator continues to run the API, Scheduler, Orchestrator, Extractor, Pipeline, and archive logic, replacing only the layer that obtains page bytes with the Remote Fetcher. Workers do not open the database or perform extraction, cleaning, history writes, or scheduling.
+In standalone mode, `fetcherd` wires local HTTP and browser fetchers to SQLite and the Scheduler. In distributed mode, the Remote Fetcher delegates page retrieval to workers. The coordinator runs the API, Scheduler, Orchestrator, Extractor, and Pipeline, and handles archiving and history writes.
 
-Requests between nodes carry the task URL, fetch kind, wait selector, retry settings, and page result. They do not carry database locations, request headers, or cookies. The coordinator delivers a page reply only through the matching lease, so stale or duplicate replies cannot enter the result-writing path.
+The coordinator sends the URL, fetch type, readiness selector, timeout, and retry settings with each lease. The worker returns a page or an error. The coordinator accepts the first valid reply for the active lease and rejects late or duplicate replies.
 
 ## 2. Directory Layout
 
@@ -161,20 +161,20 @@ FGDigitalFetcher/                        # project root
 
 ## 3. Contracts and Configuration
 
-- [Traversal](../internal/model/traversal.go) declares `max_pages` and `max_details`, both in the range `0`–`100`. Traversal is enabled when `max_pages > 1` or `max_details > 0`. The current implementation accepts only the public Roujiaosuo mall search endpoint `/mall/search.php` and requires `item_list` in the requested fields. At most `max(max_pages, 1)` list pages and `max_details` details are fetched. A product link is collected once, and advancement stops when a page adds no items, the next page repeats the current page, or the site's page count is reached.
+- [Traversal](../internal/model/traversal.go) sets `max_pages` and `max_details` to values from 0 to 100. Traversal starts when `max_pages > 1` or `max_details > 0`. It requires Roujiaosuo's `/mall/search.php` and the `item_list` field. Each starting URL allows up to `max(max_pages, 1)` list pages and `max_details` detail pages. Pagination stops when deduplication yields no new products, the next page repeats the current one, or the last page is reached.
 - [Extractors](../internal/crawler/extractor/interface.go) handle URL matching, Fetcher choice, base pacing, optional authentication, field extraction, and optional capabilities. `SiteNamer`, `ProvinceURLBuilder`, and `CategoryURLBuilder` support semantic expansion and site queries. A dynamic extractor supplies a readiness selector that follows each fetch request into the browser.
-- The [Orchestrator](../internal/crawler/orchestrator/orchestrator.go) runs the single-page flow for ordinary URLs and enters [traversal orchestration](../internal/crawler/orchestrator/traversal.go) for enabled tasks. Traversal uses `NextPage` and `DetailURL`. List pages and detail links pass through the same URL/site restrictions, pacing, fetch, archive, extraction, and pipeline stages.
+- The [Orchestrator](../internal/crawler/orchestrator/orchestrator.go) handles ordinary URLs one page at a time. With traversal enabled, [traversal orchestration](../internal/crawler/orchestrator/traversal.go) uses `NextPage` and `DetailURL`. Both list and detail pages go through the same URL checks, pacing, fetching, archiving, extraction, and cleaning stages.
 - [HTTPFetcher](../internal/crawler/fetcher/http.go) supports headers, cookies, and per-request timeouts. Its default total timeout is 30 seconds including retries and backoff, with a 10 MiB response limit. Transient network failures and HTTP 408/429/500/502/503/504 retry up to `max_retries` times with exponential backoff starting at `retry_base_delay`. Each wait uses the greater of computed backoff and `Retry-After`, and retries stop when one computed wait exceeds 30 seconds.
-- [BrowserFetcher](../internal/crawler/fetcher/browser.go) launches Edge or Chrome and resolves the DevTools WebSocket URL from `/json/version`. Each fetch creates a separate tab from the browser context and waits for visibility using the precedence of request selector, configured selector, then `body`. Cancellation closes the current tab without invalidating the shared browser context. A single-slot semaphore serializes fetches within each `BrowserFetcher` instance. Windows reclaims the browser process tree through a Job Object.
+- [BrowserFetcher](../internal/crawler/fetcher/browser.go) launches Edge or Chrome and obtains the DevTools WebSocket URL from `/json/version`. Each fetch opens a tab and waits for the request selector or, by default, the configured selector to become visible. If neither is set, it waits for `body` to be ready. Cancellation closes only that tab. A single-slot semaphore serializes fetches per instance. Windows uses a Job Object to reclaim the process tree.
 - The [Pipeline](../internal/crawler/pipeline/pipeline.go) runs cleaning, content validation, field validation, type conversion, and normalization. Content validation flags non-empty HTML below 100 bytes. Keyword filtering requires explicit rules.
 - [Store](../internal/store/interface.go) provides result, history, task, schedule, and traversal-checkpoint operations. The [Scheduler](../internal/service/scheduler.go) calls the Orchestrator through an executor interface. For service tasks with traversal enabled, it supplies the task ID, checkpoint store, and cross-page site limiter.
-- [Task options and checkpoints](../internal/store/checkpoint.go) exist only for traversal-enabled tasks. Traversal saves a JSON checkpoint after each completed list page or detail. On success, checkpoint clearing, current-result update, history append, and `done` status commit in one transaction. Failed or interrupted work retains its last completed boundary for retry or restart.
+- [Task options and checkpoints](../internal/store/checkpoint.go) apply only to traversal tasks. The service saves a JSON checkpoint in `task_options` after each list or detail page. One transaction clears the checkpoint, updates the current result, appends history, and marks the task `done`. Failed or interrupted tasks retain the latest checkpoint.
 - The [archive store](../internal/store/archive.go) is invoked by the Orchestrator after a page fetch succeeds and before extraction. Each page becomes a separate `.json.gz` file containing the version, capture time, URL, status code, content type, and raw HTML. Headers, cookies, and retry metadata are excluded. Writes use a same-directory temporary file, sync, and rename.
 - [Health tracking](../internal/service/health.go) accumulates per-site success/failure counts, consecutive failures, checked and missing fields, average latency, recent item counts, and warnings inside the Scheduler. TTL cache hits are not counted as new samples. The data lives only in the current process.
-- [Cluster](../internal/service/cluster.go) tracks worker heartbeats, Busy and Browser capabilities, and active in-memory page leases. The [worker client](../internal/service/worker.go) claims and executes one task at a time. Internal requests use `Authorization: Bearer <FG_WORKER_TOKEN>`.
+- [Cluster](../internal/service/cluster.go) tracks worker heartbeats, busy status, browser capability, and page leases in memory. The [worker client](../internal/service/worker.go) claims one page at a time and authenticates internal requests with `Authorization: Bearer <FG_WORKER_TOKEN>`.
 - [Configuration](../config/config.go) layers built-in defaults, YAML values, and explicit CLI flags. HTTP retries use `server.max_retries` (default 2) and `server.retry_base_delay` (default 2 seconds). An empty `store.archive_dir` disables archiving, and a zero `store.archive_retention` keeps files indefinitely. Distributed mode is enabled exclusively through the `--distributed` flag. Both the coordinator and workers read `FG_WORKER_TOKEN` from the environment because no token flag is exposed.
 
-The current distributed lease is fixed at 15 seconds, and a worker renews roughly every 5 seconds while fetching and returning a page. These values are not public configuration options. `fetcherd worker` accepts `--coordinator`, `--name`, and optional `--browser`. A node name contains 1–64 characters from letters, digits, dot, underscore, and hyphen, starting with a letter or digit.
+Page leases last 15 seconds. Workers renew them about every 5 seconds during both fetching and upload. `fetcherd worker` accepts `--coordinator`, `--name`, and optional `--browser`. Names must be 1–64 characters long and start with an ASCII letter or digit. Subsequent characters may also include dots, underscores, and hyphens.
 
 ## 4. Data Model
 
@@ -182,11 +182,11 @@ The current distributed lease is fixed at 15 seconds, and a worker renews roughl
 
 [ScrapeResult](../internal/model/result.go) contains field values, metadata, and field errors. `ResultMeta` also carries `PagesFetched`, `DetailsFetched`, fetch type, timing, and retry count. Each URL has one stable current row in `scrape_results`, referenced by `tasks.result_id`. Every successful sample appends a `result_history` row.
 
-A schedule stores one flat crawl request and exactly one trigger, either Go-duration `every` of at least one second or server-local `daily_at` in `HH:MM`. Due schedules expand into ordinary tasks, and `scheduled_tasks` preserves the association with the schedule and slot.
+A schedule stores a flat crawl request and one trigger. Use `every` for a Go duration of at least one second or `daily_at` for a server-local time in `HH:MM` format. Due schedules expand into ordinary tasks. `scheduled_tasks` links each task to its schedule and time slot.
 
 Archives are files outside SQLite. Version 1 has the logical shape `{version, captured_at, page: {url, status_code, content_type, raw_html}}`. Archiving does not write task or history rows, and no database column links to an archive. The file and extractor routing provide enough information for offline replay.
 
-Health counters, worker state, and page leases have no persistent entity. A process restart clears health and leases, requiring workers to claim again. SQLite still restores tasks and traversal boundaries.
+Health counters, worker state, and page leases live in memory. After a restart, SQLite restores tasks and traversal checkpoints, and workers claim pages again.
 
 ## 5. Execution Flows
 
@@ -203,20 +203,20 @@ With Traversal enabled, a Roujiaosuo search URL enters the list-to-detail flow.
 
 1. Read completed page count, collected items, and the next list URL from `task_options.checkpoint`. Without a checkpoint, start from the original URL.
 2. Fetch list pages, extract `item_list`, `pages`, and current-page data, normalize product links, and deduplicate detail URLs.
-3. Save a checkpoint after each list page. The next URL is derived from the site's page count and current page. Repeated pages, pages with no new items, and the `max_pages` limit stop further list advancement.
+3. Save a checkpoint after each list page. Use the current page and the site's page count to determine the next URL. Stop at a repeated page, a page with no new items, or the `max_pages` limit.
 4. Fetch items that do not yet contain `detail` until successful detail fetches reach `max_details`, saving a checkpoint after each completed detail.
 5. Merge details into their matching list entries and return a `ScrapeResult` whose `item_list` contains the merged data. A successful service-task commit clears the checkpoint. The CLI provides no checkpoint store and completes traversal within one invocation.
 
-The dynamic practice page `https://quotes.toscrape.com/scroll`, optionally with a trailing slash, uses an extractor that selects the browser and sets `.quotes .quote .text` as its readiness selector. `FetchOptions.WaitSelector` carries that selector to a local or remote `BrowserFetcher`. Independent tabs and the per-instance single-slot semaphore make cancellation and reuse work while limiting each instance to one active fetch.
+The [dynamic practice page](https://quotes.toscrape.com/scroll) accepts an optional trailing slash. Its extractor passes `.quotes .quote .text` to the local or remote `BrowserFetcher` through `FetchOptions.WaitSelector`. Once that selector is visible, the first batch of quotes is ready for extraction.
 
 Callers inspect both the returned `error` and `result.Errors`. Validation, routing, pacing, authentication, fetch, or archive failures return an error. Extraction and pipeline issues are recorded on the result.
 
 ### 5.2 Scheduler.Run
 
-1. At startup, interrupted `running` tasks become `pending`. Existing traversal checkpoints remain, so resumed work continues from its last completed list page or detail boundary.
-2. Each poll dispatches due schedules and claims pending tasks by priority. The scheduler reserves a concurrency slot and URL before marking a task `running`. Other tasks for the same URL wait in the queue within this scheduler.
-3. Multiple missed schedule slots coalesce into one execution. A schedule with a pending or running task skips the overlapping run. Task rows, `scheduled_tasks`, `task_options`, and schedule advancement commit in one transaction.
-4. An ad hoc single-page task reuses a successful, unexpired result only when it covers every requested field and links the real `result_id`. Periodic tasks and traversal-enabled tasks bypass URL TTL and perform a real fetch.
+1. On startup, return interrupted `running` tasks to `pending`. Resume traversal from the last saved list or detail page.
+2. On each poll, dispatch due schedules and claim tasks by priority. Reserve a concurrency slot and exclusive access to the URL before marking a task `running`. Other tasks for the same URL wait.
+3. Coalesce missed slots into one run. Skip dispatch if the schedule already has pending or running tasks. Commit new tasks, `scheduled_tasks`, `task_options`, and the updated `next_run` atomically.
+4. Ad hoc single-page tasks reuse an unexpired successful result if it covers every requested field, linking to its `result_id`. Periodic and traversal tasks bypass the TTL and fetch fresh pages.
 5. For Traversal, the scheduler injects task bounds, the SQLite checkpoint adapter, and the cross-page site limiter. Every list page and detail respects the site interval.
 6. After validation, the current result, history snapshot, task completion, and checkpoint clearing commit in one transaction. Periodic samples and fresh fetches must obtain a real `result_id`. Execution, validation, persistence, or lookup failure marks the task `failed` while retaining the latest completed checkpoint for retry.
 
@@ -234,18 +234,23 @@ sequenceDiagram
     loop scheduling poll
         SCH->>DB: Find due, unpaused schedules
         DB-->>SCH: Due schedules
-        SCH->>DB: Coalesce slots, advance next_run, write tasks/options
+        SCH->>DB: Advance next run and check for unfinished tasks in one transaction
         alt Previous batch still active
-            DB-->>SCH: Skip enqueue for this round
+            DB-->>SCH: Commit next run and skip enqueueing
         else Ready to collect
-            DB-->>SCH: Pending task with schedule or periodic marker
-            SCH->>ORC: Execute(url, fields, traversal)
-            ORC->>SITE: Fetch one page, or traverse lists and details
-            SITE-->>ORC: Page
-            ORC-->>SCH: ScrapeResult
-            opt Traversal enabled
-                ORC->>DB: Save task_options.checkpoint after each page/detail
+            SCH->>DB: Insert tasks, schedule links and optional limits, then commit
+        end
+        opt Pending periodic task claimed successfully
+            SCH->>DB: Mark pending task as running
+            SCH->>ORC: Execute(ctx, url, fields)
+            loop Once per page
+                ORC->>SITE: Fetch current page
+                SITE-->>ORC: Page
+                opt Traversal enabled
+                    ORC->>DB: Save task_options.checkpoint after processing each list or detail page
+                end
             end
+            ORC-->>SCH: ScrapeResult
             SCH->>DB: Transaction writes current, history, done, clears checkpoint
             DB-->>SCH: Commit
         end
@@ -257,7 +262,7 @@ The scheduler writes a structured log entry for each completed or failed task, i
 
 ### 5.3 HTTP API
 
-This table lists only public `/api/` endpoints. Internal distributed `/internal/worker/*` routes and authentication are described separately in 5.7.
+The table covers the dashboard and public API. Section 5.7 describes the internal `/internal/worker/*` routes and authentication.
 
 | Method | Path | Description |
 |--------|------|-------------|
@@ -265,32 +270,32 @@ This table lists only public `/api/` endpoints. Internal distributed `/internal/
 | POST | `/api/tasks` | Enqueue one URL task, optionally with traversal bounds |
 | GET | `/api/tasks` | List tasks by `?status=&limit=` with `pending` as the default status |
 | GET | `/api/tasks/{id}` | Read one task, including traversal bounds |
-| POST | `/api/tasks/{id}/retry` | Re-enqueue only a `failed` task under its original ID. Returns `202 {"task_id": id}`, 404 when missing, and 409 for other statuses |
+| POST | `/api/tasks/{id}/retry` | Requeue a `failed` task as `pending` under its original ID. HTTP 202 returns an integer `task_id`, e.g. `{"task_id":42}`. Invalid IDs return 400, missing tasks 404, and state conflicts 409. |
 | GET | `/api/results` | Query one result with `?url=` or paginate with `offset` and `limit`, defaulting to 0 and 20 |
 | GET | `/api/history` | Query successful history with optional `url`, `from`, and `until` using RFC3339 and `[from, until)`, plus `offset` and `limit` |
 | POST | `/api/schedules` | Create a plan from a flat crawl request and exactly one trigger, `every` or `daily_at` |
 | GET | `/api/schedules` | List schedules |
-| PATCH | `/api/schedules/{id}` | Pause or resume with `{"paused": bool}` |
+| PATCH | `/api/schedules/{id}` | Pause a schedule with `{"paused":true}` or resume it with `{"paused":false}` |
 | DELETE | `/api/schedules/{id}` | Delete future dispatch for a schedule. Already pending tasks remain |
 | GET | `/api/sites` | Return semantic sites with names, categories, and provinces |
 | GET | `/api/status` | Return active tasks, poll state, process totals, and site health. Coordinator mode adds `cluster` |
 | GET | `/` | Serve the embedded dashboard |
 
-`totals {fetched,cached,failed}` contains process-lifetime counters, and `site_health` is a per-site array. In coordinator mode, `cluster` contains `waiting`, `leased`, `reassigned`, and worker entries with online, busy, capability, completion, and last-heartbeat data. Standalone mode omits `cluster`.
+In `/api/status`, `totals` tracks `fetched`, `cached`, and `failed` for this process. `site_health` lists metrics by site. The coordinator also returns `cluster` with `waiting`, `leased`, `reassigned`, and each worker's online status, busy state, capabilities, completion count, and last heartbeat.
 
 ### 5.4 Data Export
 
-`fetcher export` streams SQLite through read-only queries and supports older databases without the history table. It exports each URL's current result by default. With `--history`, it exports successful history and can filter by exact `--url` and `--site cnhnb|roujiaosuo|all`. `--from` and `--until` accept RFC3339, define `[from, until)`, and require `--history`.
+`fetcher export` streams read-only SQLite queries. It defaults to the current result for each URL in `fetcher.db` and supports older databases without a history table. Use `--db` to select another database, `--history` for successful samples, `--url` for an exact URL match, and `--site cnhnb|roujiaosuo|all` to filter by site. The RFC3339 bounds `--from` and `--until` define the interval `[from, until)` and require `--history`.
 
 `--format csv|json|jsonl` selects the output format, with JSON as the default. Output goes to stdout unless `--output` names a file. File output uses a same-directory temporary file before rename and rejects replacing the input database. CSV expands `price_list` and `item_list` into rows, while JSON and JSONL contain complete `ScrapeResult` objects.
 
-`fetcher replay --file <archive> [--fields a,b]` reads and validates one gzip JSON archive, matches the current extractor by URL, runs extraction and the cleaning pipeline, and writes the resulting `ScrapeResult` as JSON to stdout. Without fields, it uses the URL's default fields. Field errors, missing fields, and unsupported archives exit non-zero. Replay preserves the archive's `captured_at` as the result time, performs no network access, opens no SQLite database, and does not replay traversal.
+`fetcher replay --file <archive> [--fields a,b]` validates one gzip JSON archive, selects the current extractor by URL, runs the pipeline, and prints the `ScrapeResult` as JSON to stdout. Omitting `--fields` selects the URL's default fields. Field errors, missing fields, and unsupported archives produce a nonzero exit status. Replay processes one page offline without opening SQLite.
 
-For CNHNB, `date` uses the first valid `collectDate` in the market list, converted from Unix milliseconds to UTC+8. If that date is missing or invalid, the extractor uses the local calendar date of capture. Replay reads the original capture time from the archive. `Timestamp` records when collection completed.
+Huinong derives `date` from the first valid `collectDate` in the market list, converting Unix milliseconds to UTC+8. If no valid date exists, it uses the local date of capture. `Timestamp` records completion time for a live fetch and the original `captured_at` for replay.
 
 ### 5.5 Page Archiving and Retention
 
-Archiving is disabled by default. Standalone services and coordinators enable it with `store.archive_dir` or `fetcherd --archive-dir`. The one-shot CLI uses `fetcher --archive-dir`. When enabled, the Orchestrator saves each successfully fetched page before extraction. Ordinary market pages, Roujiaosuo list and detail pages, dynamic practice pages, and pages returned by workers to a coordinator all use this path.
+Archiving is off by default. Enable it with `store.archive_dir` or `fetcherd --archive-dir` on the service or coordinator, or with `fetcher --archive-dir` for a one-shot run. The Orchestrator archives each page after retrieval and before extraction, including market listings, product details, rendered pages, and pages returned by workers.
 
 Version 1 files use `.json.gz` and contain URL, HTTP status, content type, and raw HTML.
 
@@ -298,7 +303,7 @@ Version 1 files use `.json.gz` and contain URL, HTTP status, content type, and r
 - Writes use a same-directory temporary file, gzip closure, file sync, and rename. Failures remove the temporary file.
 - Reads verify a regular file whose identity remains stable while opening, complete gzip/JSON data, a supported version, and a non-zero capture time.
 - With `archive_retention > 0`, the resident service periodically removes only self-owned files older than retention whose filename time and decoded capture time agree. Zero keeps files indefinitely.
-- Cleanup ignores unknown names, symbolic links, and files whose payload fails validation.
+- Cleanup skips unrecognized filenames, symlinks, and archives that fail validation.
 
 The one-shot CLI writes with permanent retention when `--archive-dir` is supplied and runs no background cleanup.
 
@@ -306,18 +311,18 @@ The one-shot CLI writes with permanent retention when `--archive-dir` is supplie
 
 The scheduler updates health only for tasks that actually execute. Cache hits do not count again. Each `site_health` item contains `site`, `successes`, `failures`, `consecutive_failures`, `checked_fields`, `missing_fields`, `avg_ms`, optional `last_success` and `last_count`, and `warnings`.
 
-- Whenever a task returns a non-nil result object, the scheduler checks every requested field. A `nil` or empty-string value increments `missing_fields` and emits `missing_fields`.
-- Three consecutive failures emit `failures`. A success resets the consecutive counter.
-- `price_list`, `item_list`, and `quotes` provide list counts. Zero emits `empty`.
-- A `row_drop` warning appears when the latest count is less than half the previous successful count for the same URL, field, and page limit. The baseline map holds at most 1024 entries.
+- For each returned result, a `nil` value or empty string in a requested field increments `missing_fields` and triggers the warning of the same name.
+- Three consecutive failures trigger `failures`. A success resets the streak.
+- An empty `price_list`, `item_list`, or `quotes` list triggers `empty`.
+- For the same URL, list field, and page limit, a count below half the previous successful count triggers `row_drop`. The baseline table holds up to 1,024 entries.
 
 These warnings surface through `GET /api/status` and the dashboard. They do not send external notifications or write history. A process restart clears every counter and baseline.
 
 ### 5.7 Distributed Scheduling, Leases, and Internal Routes
 
-The distributed topology has one coordinator. `fetcherd --distributed` requires `FG_WORKER_TOKEN` and exclusively owns SQLite, the Scheduler, Orchestrator, Extractor, Pipeline, and archive directory. It initializes no local HTTP/Browser Fetcher and instead uses Remote Fetchers that wait for worker pages. `fetcherd worker --coordinator URL --name NAME [--browser]` checks URL/Fetcher type compatibility and page limits, fetches a page, and returns it. Workers own no database, scheduling, extraction, or history.
+Distributed mode uses one coordinator. `fetcherd --distributed` reads `FG_WORKER_TOKEN` and delegates page retrieval through the Remote Fetcher. The coordinator handles scheduling, extraction, cleaning, archiving, and SQLite writes. Start a worker with `fetcherd worker --coordinator URL --name NAME [--browser]` to validate jobs, fetch pages, and return results.
 
-A worker holds and executes one page task at a time. A worker without `--browser` claims HTTP pages. A worker with `--browser` claims HTTP and browser pages. The coordinator holds pending fetches up to the Scheduler concurrency and lets multiple workers fetch in parallel. Work within one worker remains serial.
+Each worker claims one page at a time. Workers handle HTTP by default and can also render pages with `--browser`. Workers run in parallel up to the Scheduler's concurrency limit.
 
 The internal protocol exposes the following three POST routes. Every route first validates Bearer authentication and then validates the node name and request fields.
 
@@ -329,12 +334,12 @@ The internal protocol exposes the following three POST routes. Every route first
 
 Lease and failure handling work as follows.
 
-1. The coordinator creates candidates only for unassigned pages. A claim checks site dispatch spacing, task kind, and worker capability, writes a roughly 15-second lease, and marks the worker busy.
+1. The coordinator checks site pacing and worker capabilities before assigning a waiting page. It issues a 15-second lease and marks the worker busy.
 2. The worker renews about every 5 seconds while fetching and returning a page. Every claim, heartbeat, complete, and status request first expires stale leases.
-3. After expiry, the worker becomes idle, the page returns to the claimable state, and `reassigned` increments. A later claim receives a new lease.
-4. A stale heartbeat or complete carrying the old lease receives `409`. A heartbeat conflict cancels in-flight fetching or reply retries, and the coordinator does not deliver that page to the Orchestrator.
-5. Only the current lease delivers a reply, and it delivers once. The coordinator then archives, extracts, runs the pipeline, and commits SQLite. A displaced worker therefore cannot overwrite reassigned results.
-6. Remote Fetcher waits are bounded when no capable worker exists or workers remain offline. With the default 30-second fetch timeout, total waiting adds about 60 seconds before the task fails as a fetch error.
+3. On expiry, the coordinator clears the busy flag, returns the page to the queue, and increments `reassigned`. The next claim gets a new lease.
+4. A heartbeat or completion request with a stale lease returns `409`. A heartbeat conflict cancels the worker's in-flight fetch or upload retries.
+5. Only the first valid reply for the active lease proceeds to archiving, extraction, cleaning, and the SQLite transaction.
+6. The Remote Fetcher allows the fetch timeout plus 60 seconds. With the default 30-second timeout, a page that receives no valid reply within 90 seconds fails.
 
 A worker accepts only jobs whose Fetcher kind matches the site Extractor. Before replying, it rejects non-2xx responses, bodies above 10 MiB, Content-Type values above 1024 bytes, and negative retry counts. Error text is limited to 4096 bytes.
 
@@ -353,7 +358,7 @@ sequenceDiagram
     W1->>C: POST /internal/worker/claim + Bearer
     C-->>W1: 200 job + lease L1
     W1->>SITE: HTTP or browser fetch
-    loop While fetching
+    loop While fetching and uploading
         W1->>C: POST /internal/worker/heartbeat + L1
         C-->>W1: 204 renew
     end
@@ -381,7 +386,7 @@ Authentication and transport boundaries follow.
 - The in-process HTTP server does not terminate TLS. Cross-host deployments require an external HTTPS reverse proxy in front of the coordinator. The proxy and firewall must prevent public clients from bypassing it to reach the internal port directly.
 - The coordinator uses worker names as node identity keys, so names should be unique within a cluster. Workers hold no database path or database credentials.
 
-The deployment uses a single-primary model with one coordinator writing SQLite and archives. Leader election and a shared write path remain future capabilities. Leases exist only inside one coordinator process. After a coordinator restart, all leases are gone and old worker replies receive `409`. The Scheduler restores interrupted SQLite `running` tasks to `pending`, and traversal resumes from committed checkpoints. Pointing multiple coordinators at the same SQLite database or archive directory is outside the supported model.
+Each database and archive directory supports one coordinator. Restarting it invalidates in-memory leases, so stale replies receive `409`. The Scheduler returns interrupted `running` tasks to `pending` and resumes from the latest checkpoint in SQLite.
 
 ## 6. SQLite Persistence
 
@@ -389,7 +394,7 @@ The [schema and indexes](../internal/store/migration.go) define `tasks` and `scr
 
 `scrape_results` keeps one stable current row per URL. Re-saving preserves its ID and creation time, clears the soft-delete flag, and updates `updated_at`, which determines TTL. Listings sort by `updated_at DESC, id DESC`. A result with no field errors and at least one extracted field succeeds, updates the current row, and appends a snapshot with `captured_ns` to `result_history`. History rows allow a null `task_id`.
 
-A traversal-enabled task creates `task_options` with `max_pages`, `max_details`, and a nullable `checkpoint`. The checkpoint is traversal-owned JSON and stays out of generic task fields. A successful scheduled commit updates the current result, appends history, marks the task `done`, and clears the checkpoint in one transaction. Failures and interruptions keep the latest completed boundary. Recovery and failed-task retry retain the original task bounds.
+Traversal tasks store `max_pages`, `max_details`, and a nullable JSON `checkpoint` in `task_options`. On success, one transaction updates the current result, appends history, marks the task `done`, and clears the checkpoint. Retries and restarts retain the original limits and the latest checkpoint.
 
 ```mermaid
 erDiagram
@@ -430,9 +435,9 @@ The relationships express logical ownership, and SQLite tables declare no foreig
 
 1. Create a site package under `internal/crawler/extractor/sites/`. A general practice page that needs only root `extractor` capabilities may instead live directly in the root `extractor` package, as `quotes.go` does.
 2. Implement `Extractor` for URL matching, Fetcher type, pacing, authentication, and field extraction. Implement `SiteNamer`, `ProvinceURLBuilder`, or `CategoryURLBuilder` when semantic expansion applies.
-3. For a dynamic site, provide the readiness selector. The browser receives it as the per-request `WaitSelector`.
+3. Provide a readiness selector for dynamic pages. The Orchestrator passes it to the browser fetcher through `FetchOptions.WaitSelector`.
 4. Call `extractor.Register(&YourExtractor{})` in `init()`. Site subpackages require blank imports in both `cmd/fetcher` and `cmd/fetcherd`. Extractors in the root `extractor` package register whenever that package is imported.
-5. List-to-detail support uses `NextPage` and `DetailURL`. Current traversal validation accepts only Roujiaosuo, so additional sites also require generalizing URL and field validation beyond those two methods.
+5. Implement `NextPage` and `DetailURL` for list-to-detail traversal. Extend the Roujiaosuo-specific URL and field validation to cover the new site.
 6. Add real page fixtures and extraction/URL-restriction tests. Dynamic pages also need browser acceptance, and HTTP/browser behavior plus archive replay each require coverage.
 
 ## 9. Dependencies
@@ -452,12 +457,12 @@ Traversal, gzip archiving, Bearer authentication, and the lease protocol use onl
 ### Current Boundaries
 
 - **Traversal is deliberately narrow**, supporting only Roujiaosuo `/mall/search.php` lists and links with 100 as the maximum for each counter. Validation contains site-specific rules and is not a generic configuration system. The CLI and `replay` do not restore process-spanning checkpoints or replay multi-page traversal.
-- **Dynamic interaction is limited**, with `quotes.toscrape.com/scroll` as the first live dynamic site. The browser waits for selector visibility and performs no site-specific click, scroll, or form script. One `BrowserFetcher` instance fetches serially and has no parallel browser-session pool.
+- **Dynamic pages** currently cover the first batch on [Quotes to Scrape](https://quotes.toscrape.com/scroll). Each browser instance waits for a visible selector and fetches serially. Clicks, scrolling, forms, and session pools are future work.
 - **Archives are optional local files** storing URL, status, content type, and HTML without cookies, request headers, retry information, or complete network traces. There is no object storage, central backup, or cross-node sharing. Replay depends on installed extractors and may fail after an extractor changes.
 - **Health is not durable**, so site counters and count baselines reset on restart. `row_drop` compares only the previous successful count for the same URL, field, and page limit. There is no persistent time series, alert routing, or automatic degradation.
 - **Distribution uses a single-primary topology**. Leader election, high availability, SQLite replication, shared archive storage, and a split-brain lock remain outside the current model. A coordinator restart loses in-memory leases and reassigns active page work. Each worker fetches one page at a time and must use `--browser` for browser work.
 - **Credentials are shared and TLS is external**. All nodes share one static `FG_WORKER_TOKEN`, with no per-node identity, rotation procedure, or mutual certificates. Cross-host operation relies on a reverse proxy and rejects plaintext HTTP outside loopback.
-- **Remote fetches are limited to public pages**, because distributed Remote Fetcher rejects requests with cookies or custom headers. Sites requiring login state cannot run through workers yet. HTTP workers also reject cross-site redirects.
+- **Remote fetching** supports public pages. The Remote Fetcher rejects tasks with cookies or custom request headers. HTTP workers follow only HTTP(S) redirects that preserve the host and port and still match a registered extractor. They reject targets with user information and HTTPS downgrades. Browser navigation follows the browser's own redirect rules.
 
 ### Follow-up Work
 

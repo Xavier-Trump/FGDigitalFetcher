@@ -4,7 +4,7 @@
 
 > **Background**: FGDigitalFetcher began as an agricultural price crawler during my internship, where I mainly worked on the service and crawler layers. I later independently built out the self-hosted HTTP API, resident scheduler, SQLite persistence, local dashboard, and SPA scraping framework (`BrowserFetcher`) into a complete end-to-end system.
 
-FGDigitalFetcher is a Go service for collecting public data from Huinong (`cnhnb.com`), Roujiaosuo (`roujiaosuo.com`), and the dynamic practice page `quotes.toscrape.com/scroll`. It runs in a single-machine mode by default and can also coordinate multiple fetch-only workers from a central scheduler. It supports nationwide province traversal, Chinese category and keyword queries, HTTP and browser fetching, a pure-Go Nuxt2 unpacker, jittered rate limiting, scheduled collection, history snapshots, page archives and replay, and SQLite persistence.
+FGDigitalFetcher is a Go service for collecting public data from Huinong (`cnhnb.com`), Roujiaosuo (`roujiaosuo.com`), and the dynamic practice page [quotes.toscrape.com/scroll](https://quotes.toscrape.com/scroll). It runs in single-machine mode by default and can also coordinate multiple fetch-only workers from a central scheduler. Capabilities include nationwide province traversal, Chinese category and keyword lookup, HTTP and browser fetching, a pure-Go Nuxt2 unpacker, jittered rate limiting, scheduled collection, history snapshots, page archiving and replay, and SQLite persistence.
 
 ## Features
 
@@ -62,7 +62,7 @@ go run ./cmd/fetcher --search 椒
 go run ./cmd/fetcher --url https://www.cnhnb.com/hangqing/lajiao/ --save
 ```
 
-Roujiaosuo traversal is opt-in and accepts only Roujiaosuo-hosted `/mall/search.php` URLs whose requested fields include `item_list`. `--max-pages` and `--max-details` each accept `0`–`100` and apply separately to every starting URL. Zero values retain ordinary single-page behavior. Traversal is active when `--max-pages` is greater than `1` or `--max-details` is greater than `0`. After detail links are deduplicated, up to the requested limits are fetched and merged into each item's `detail` field.
+Roujiaosuo traversal is opt-in and accepts only Roujiaosuo-hosted `/mall/search.php` URLs whose requested fields include `item_list`. `--max-pages` and `--max-details` each accept `0`–`100` and apply separately to every starting URL. Zero values keep standard single-page behavior. Traversal activates when `--max-pages` exceeds `1` or `--max-details` exceeds `0`. After deduplicating detail links, the crawler fetches up to the requested number of detail pages and merges each result into the corresponding item's `detail` field.
 
 ```bash
 # Fetch up to 3 Roujiaosuo list pages and details for up to 10 products
@@ -73,7 +73,9 @@ go run ./cmd/fetcher --url 'https://www.roujiaosuo.com/mall/search.php?catid=0&c
 go run ./cmd/fetcher --url https://quotes.toscrape.com/scroll
 ```
 
-Only the first rendered batch is extracted. The dynamic practice page accepts only `https://quotes.toscrape.com/scroll` (with an optional trailing slash) and rejects query parameters, ports, and user information. Submit it through the CLI above or the service's `POST /api/tasks`. It does not participate in semantic province or product expansion. Its default fields are `quotes` and `count`. `fetcher --archive-dir DIR` saves every fetched page before extraction. The archive can later be replayed offline with `fetcher replay --file <archive> [--fields a,b]`, which writes JSON to stdout, keeps the original capture time, and touches neither the network nor any database. Replay processes one page, does not re-run multi-page traversal, and fails when a requested field is missing.
+Only the first rendered batch is extracted. The dynamic practice page accepts only `https://quotes.toscrape.com/scroll` (with an optional trailing slash) and rejects query parameters, ports, and user info. Submit it via the CLI above or `POST /api/tasks`. It does not participate in semantic province or product expansion, and its default fields are `quotes` and `count`.
+
+`fetcher --archive-dir DIR` saves every fetched page before extraction. You can later replay one page offline with `fetcher replay --file <archive> [--fields a,b]`, which writes JSON to stdout, preserves the original capture timestamp, and touches neither the network nor any database. Replay does not re-run multi-page traversal and fails if a requested field is missing.
 
 ```bash
 go run ./cmd/fetcher --url https://quotes.toscrape.com/scroll --archive-dir archives
@@ -100,11 +102,11 @@ go run ./cmd/fetcherd --config config.yaml
 </p>
 <p align="center"><em>Roujiaosuo listing module (CNY/ton)</em></p>
 
-Select a site and enter a product for nationwide queries. For the default product, choose one province or all provinces. The dashboard refreshes after jobs complete. Use **Refresh** to see the latest records or **Load more results** to view older entries.
+Select a site and specify a product for nationwide queries. For the default product, choose one province or all provinces. The dashboard refreshes when jobs finish. Use **Refresh** to jump back to the latest records or **Load more results** to inspect older entries.
 
 ### Configuration and API
 
-Explicit CLI flags take precedence over [YAML settings](config.yaml), followed by built-in defaults. Huinong and Roujiaosuo market pages use HTTP fetching, while the dynamic practice page uses browser rendering. Browser-based fetching requires Edge or Chrome on the host.
+Explicit CLI flags take precedence over [YAML settings](config.yaml), followed by built-in defaults. Huinong and Roujiaosuo market pages use HTTP fetching, while the dynamic practice page uses browser rendering (requiring local Edge or Chrome).
 
 HTTP retry behavior is configured under `server` in YAML:
 
@@ -113,7 +115,7 @@ HTTP retry behavior is configured under `server` in YAML:
 | `server.max_retries` | `2` | Maximum retries after the initial failed request; `0` disables retries |
 | `server.retry_base_delay` | `2s` | Initial exponential-backoff delay; retrying stops when the computed wait exceeds `30s` |
 
-Transient network errors and HTTP `408`, `429`, `500`, `502`, `503`, and `504` responses trigger retries. The wait uses the longer of exponential backoff and `Retry-After`.
+Transient network errors and HTTP `408`, `429`, `500`, `502`, `503`, and `504` responses trigger retries, using the longer of exponential backoff and `Retry-After`.
 
 Page archiving is disabled by default. Setting `store.archive_dir` (or `fetcherd --archive-dir`) archives list and detail pages before extraction. `store.archive_retention` (or `fetcherd --archive-retention`) controls periodic server-side cleanup, with `0` meaning permanent retention. The one-shot `fetcher --archive-dir` mode does not start automatic cleanup.
 
@@ -144,13 +146,17 @@ curl -H 'Content-Type: application/json' \
   http://localhost:8081/api/tasks
 ```
 
-`POST /api/tasks` and `/api/crawl` accept `max_pages` and `max_details` (`0`–`100`) with the same rules as the CLI. `POST /api/tasks/{id}/retry` accepts only `failed` tasks, requeues the original task ID, and returns `202` with `{"task_id":42}`. A missing task returns `404`, while any other status returns `409`. `GET /api/status` includes process-lifetime `totals`: `fetched` (completed by a real fetch), `cached` (TTL cache hits), and `failed` (failed tasks). These counters are not persisted and reset when the process restarts.
+`POST /api/tasks` and `POST /api/crawl` accept `max_pages` and `max_details` (0–100 each) under the same rules as the CLI.
+
+`POST /api/tasks/{id}/retry` requeues a `failed` task under its original ID. A successful request returns HTTP 202 with an integer `task_id`. For example, retrying task 42 returns `{"task_id":42}`. Invalid IDs return 400, missing tasks return 404, and tasks in any other state return 409.
+
+`GET /api/status` reports process totals under `totals`. The counters track successful fetches (`fetched`), TTL cache hits (`cached`), and failures (`failed`). They reset on restart.
 
 When the service executes a Roujiaosuo traversal task, it saves the cursor to SQLite `task_options.checkpoint` after each completed list page or detail page. Restart recovery for a `running` task and retries of a `failed` task resume from saved progress and skip collected entries. A successful task clears its checkpoint. One-shot CLI runs do not write checkpoints, and traversal tasks do not reuse TTL cache entries.
 
-By default, `fetcherd` runs as a single-machine instance with local scheduling and fetching. Only one coordinator may own each SQLite database. On startup it returns interrupted `running` tasks to `pending`. The export command can read the same database while collection is active.
+By default, `fetcherd` schedules and fetches pages in one process. Use one coordinator per SQLite database. On startup, the service resets interrupted `running` tasks to `pending`. Read-only exports can run alongside collection.
 
-Timed schedules take a flat crawl request plus exactly one trigger: `every` in Go duration format (at least `1s`) or `daily_at` as `HH:MM` on the server's local clock. Due schedules expand into ordinary tasks; multiple missed slots coalesce, overlapping runs are skipped while a task is unfinished, and resuming skips slots missed during the pause. Pausing or deleting a schedule only affects future dispatches.
+Timed schedules pair a flat crawl request with exactly one trigger: `every` (Go duration, at least `1s`) or `daily_at` (`HH:MM` in server local time). Due schedules expand into ordinary tasks. Missed slots coalesce, overlapping runs are skipped while a task remains unfinished, and resuming skips slots missed during a pause. Pausing or deleting affects only future dispatches.
 
 ```bash
 curl -H 'Content-Type: application/json' \
@@ -166,7 +172,7 @@ curl -X PATCH -H 'Content-Type: application/json' \
 
 ### Distributed Mode
 
-Set the same non-empty `FG_WORKER_TOKEN` environment variable in each terminal. Use a token without whitespace. Run the coordinator and each worker in separate terminals, starting with the coordinator.
+Set the same non-empty, whitespace-free `FG_WORKER_TOKEN` environment variable in every terminal. Start the coordinator first, then launch each worker in its own terminal.
 
 The token authenticates requests under `/internal/worker/`. For cross-host deployments, expose just this path to workers through the HTTPS proxy. Restrict the dashboard and `/api/` to trusted clients.
 
@@ -181,9 +187,15 @@ go run ./cmd/fetcherd worker --coordinator http://127.0.0.1:8080 --name node-a
 go run ./cmd/fetcherd worker --coordinator http://127.0.0.1:8080 --name node-b --browser
 ```
 
-In distributed mode, the coordinator and workers communicate through an HTTP API. The coordinator needs at least one worker capable of handling the submitted fetch type. HTTP-only workers cannot claim browser jobs, while a `--browser` worker can handle either kind of job, one page at a time. Workers only fetch and return raw pages. Extraction, cleaning, archiving, and all SQLite writes remain on the coordinator. Give each worker a unique name. Names start with an ASCII letter or digit, may continue with ASCII letters, digits, `_`, `.`, or `-`, and are at most 64 characters long.
+The coordinator dispatches page fetches over HTTP and handles extraction, cleaning, archiving, and SQLite writes. Each task type needs at least one capable worker. A worker claims one page at a time and handles HTTP by default. Add `--browser` to enable browser tasks as well.
 
-Workers allow plain `http://` only for loopback addresses and require `https://` for every other coordinator address. For cross-machine deployment, put a TLS reverse proxy in front of the coordinator and point `--coordinator` at the HTTPS endpoint. In distributed mode, `GET /api/status` includes `cluster` with `waiting`, `leased`, `reassigned`, and `workers` state. Each worker entry has `name`, `browser`, `online`, `busy`, `last_seen`, and `completed`. This lease view lives in coordinator memory, while tasks and traversal progress remain persisted in SQLite.
+Give each worker a unique name of 1–64 characters. Start with an ASCII letter or digit. Subsequent characters may also include `_`, `.`, and `-`.
+
+Workers allow plain `http://` only for loopback addresses. For cross-host deployments, place a TLS reverse proxy in front of the coordinator and point `--coordinator` at its `https://` endpoint.
+
+Distributed mode supports public pages only. The coordinator rejects fetch requests with cookies or custom headers. For HTTP tasks, workers reject redirects that change the host or port, downgrade HTTPS to HTTP, or point to a URL that no registered extractor matches. Browser tasks use the browser’s own redirect handling.
+
+In distributed mode, `GET /api/status` also returns `cluster` with `waiting`, `leased`, `reassigned`, and `workers`. Each worker entry includes `name`, `browser`, `online`, `busy`, `last_seen`, and `completed`. The coordinator keeps leases in memory and persists tasks and traversal progress in SQLite.
 
 ### Data Export
 
@@ -201,7 +213,7 @@ go run ./cmd/fetcher export --db local.db --format jsonl --history \
 
 ### Collection Health
 
-The `site_health` array in `GET /api/status` reports actual in-process collection per site through `successes`, `failures`, `consecutive_failures`, `checked_fields`, `missing_fields`, `avg_ms`, `last_success`, `last_count`, and `warnings`. TTL cache hits are excluded. Warnings cover missing requested fields (`missing_fields`), at least three consecutive failures (`failures`), empty lists (`empty`), and a row count that drops by more than half for the same URL, field, and page limit (`row_drop`). Health data stays in memory, resets on restart, and supports runtime observation rather than persistent auditing.
+The `site_health` array in `GET /api/status` reports actual in-process collection per site through `successes`, `failures`, `consecutive_failures`, `checked_fields`, `missing_fields`, `avg_ms`, `last_success`, `last_count`, and `warnings`. TTL cache hits are excluded. Warnings cover missing requested fields (`missing_fields`), at least three consecutive failures (`failures`), empty lists (`empty`), and a row count that drops by more than half for the same URL, field, and page limit (`row_drop`). Health data lives in memory and resets on restart.
 
 ### Capabilities and API Endpoints
 
@@ -219,7 +231,7 @@ The `site_health` array in `GET /api/status` reports actual in-process collectio
 | Service status | GET | `/api/status` | Return active task count, poll state, process-lifetime `totals`, and `site_health`, plus `cluster` in distributed mode |
 | Dashboard | GET | `/` | Serve the embedded page |
 
-The store keeps one current result per URL. Within the TTL, an ad hoc task reuses a successful result only when it covers every requested field, and a cache hit appends no history. Periodic samples bypass the TTL, so every actual execution performs a real scrape. Every successful sample updates the current result and appends a history snapshot. See the [architecture](docs/architecture.en.md) and [development plan](docs/dev-plan.en.md) for details.
+The store keeps one current result per URL. Within the TTL, an ad hoc single-page task reuses a successful result only if it covers all requested fields, and cache hits append no history. Periodic samples and traversal tasks bypass the TTL and fetch fresh pages. Every successful sample updates the current result and appends a history snapshot. See the [architecture](docs/architecture.en.md) and [development plan](docs/dev-plan.en.md) for details.
 
 ## Integrated Sites
 
@@ -231,7 +243,7 @@ The store keeps one current result per URL. Within the TTL, an ad hoc task reuse
 
 ### Filtering and Mapping Notes
 
-Province IDs differ by site. [internal/geo](internal/geo/) normalizes short and official names. For example, 广西 and 广西壮族自治区 both map to 广西.
+Province IDs differ by site. [internal/geo](internal/geo/) normalizes short and official names (for example, both 广西 and 广西壮族自治区 map to 广西).
 
 | Site | Province filter | Mapping file | Notes |
 |------|-----------------|--------------|-------|
