@@ -74,6 +74,17 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	archive, err := store.NewArchive(cfg.Store.ArchiveDir, cfg.Store.ArchiveRetention)
+	if err != nil {
+		log.Fatalf("打开归档目录失败: %v", err)
+	}
+	if archive != nil {
+		ctx = orchestrator.WithArchive(ctx, archive)
+		if cfg.Store.ArchiveRetention > 0 {
+			go pruneArchives(ctx, archive, cfg.Store.ArchiveRetention)
+		}
+	}
+
 	errCh := make(chan error, 1)
 	go func() {
 		errCh <- svc.Start(ctx)
@@ -113,6 +124,8 @@ func loadConfig(args []string, fs *flag.FlagSet) (config.Config, error) {
 	fs.DurationVar(&overrides.Scheduler.ResultTTL, "result-ttl", defaults.Scheduler.ResultTTL, "URL 去重有效期")
 	fs.DurationVar(&overrides.Scheduler.SiteInterval, "site-interval", defaults.Scheduler.SiteInterval, "同一站点两次请求最小间隔")
 	fs.StringVar(&overrides.Store.Path, "db", defaults.Store.Path, "SQLite 数据库文件路径")
+	fs.StringVar(&overrides.Store.ArchiveDir, "archive-dir", defaults.Store.ArchiveDir, "归档目录")
+	fs.DurationVar(&overrides.Store.ArchiveRetention, "archive-retention", defaults.Store.ArchiveRetention, "归档保留时长（0 表示永久保留）")
 
 	if err := fs.Parse(args); err != nil {
 		return config.Config{}, err
@@ -141,10 +154,29 @@ func loadConfig(args []string, fs *flag.FlagSet) (config.Config, error) {
 			cfg.Scheduler.SiteInterval = overrides.Scheduler.SiteInterval
 		case "db":
 			cfg.Store.Path = overrides.Store.Path
+		case "archive-dir":
+			cfg.Store.ArchiveDir = overrides.Store.ArchiveDir
+		case "archive-retention":
+			cfg.Store.ArchiveRetention = overrides.Store.ArchiveRetention
 		}
 	})
 	if err := cfg.Validate(); err != nil {
 		return config.Config{}, err
 	}
 	return cfg, nil
+}
+
+func pruneArchives(ctx context.Context, archive *store.Archive, retention time.Duration) {
+	ticker := time.NewTicker(min(time.Hour, max(time.Second, retention)))
+	defer ticker.Stop()
+	for {
+		if err := archive.Prune(time.Now()); err != nil {
+			log.Printf("清理过期归档失败: %v", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
 }

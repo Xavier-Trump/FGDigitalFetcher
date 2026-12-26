@@ -38,11 +38,15 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "replay" {
+		os.Exit(runReplay(context.Background(), os.Args[2:], os.Stdout, os.Stderr))
+	}
 	if len(os.Args) > 1 && os.Args[1] == "export" {
 		os.Exit(runExport(context.Background(), os.Args[2:], os.Stdout, os.Stderr))
 	}
 
 	var (
+		archiveDir   = flag.String("archive-dir", "", "归档采集到的页面，默认关闭")
 		urlFlag      = flag.String("url", "", "直接抓取指定 URL")
 		siteFlag     = flag.String("site", "all", "站点筛选：cnhnb | roujiaosuo | all")
 		provinceFlag = flag.String("province", "", "省份（简称或官方全称，如 广西 / 广西壮族自治区）")
@@ -67,6 +71,14 @@ func main() {
 		MaxDetails: *maxDetails,
 	}
 	ctx := orchestrator.WithTraversal(context.Background(), traversal)
+	if *archiveDir != "" {
+		archive, err := store.NewArchive(*archiveDir, 0)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		ctx = orchestrator.WithArchive(ctx, archive)
+	}
 
 	switch {
 	case *searchFlag != "":
@@ -109,6 +121,7 @@ func usage() {
 
 用法:
   %s [flags]
+  %s replay --file <archive> [--fields names]   离线回放单页归档
   %s export [flags]                             从 SQLite 导出最新结果或历史结果
 
 示例:
@@ -122,7 +135,7 @@ func usage() {
   %s export --format csv --output prices.csv    导出最新结果为 CSV
 
 Flags:
-`, prog, prog, prog, prog, prog, prog, prog, prog, prog, prog)
+`, prog, prog, prog, prog, prog, prog, prog, prog, prog, prog, prog)
 	flag.PrintDefaults()
 	fmt.Fprintf(os.Stderr, "\n运行 %s export --help 查看导出命令的完整参数。\n", prog)
 }

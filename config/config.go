@@ -37,7 +37,9 @@ type SchedulerConfig struct {
 
 // StoreConfig 是持久化配置。
 type StoreConfig struct {
-	Path string `yaml:"path"`
+	Path             string        `yaml:"path"`
+	ArchiveDir       string        `yaml:"archive_dir"`       // 归档目录
+	ArchiveRetention time.Duration `yaml:"archive_retention"` // 归档保留时长，0 表示永久保留
 }
 
 // BrowserConfig 是浏览器抓取（chromedp）配置。
@@ -99,6 +101,9 @@ func (c Config) Validate() error {
 	}
 	if c.Scheduler.MaxConcurrency <= 0 {
 		return fmt.Errorf("scheduler.max_concurrency must be > 0: %d", c.Scheduler.MaxConcurrency)
+	}
+	if c.Store.ArchiveRetention < 0 {
+		return fmt.Errorf("store.archive_retention must be >= 0: %v", c.Store.ArchiveRetention)
 	}
 	return nil
 }

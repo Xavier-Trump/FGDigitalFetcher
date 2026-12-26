@@ -127,6 +127,41 @@ func (o *Orchestrator) executePage(ctx context.Context, url string, fields []str
 
 	result.Metadata.RetryCount = page.RetryCount
 
+	if archive, ok := ctx.Value(archiveKey{}).(pageArchive); ok {
+		if _, err := archive.Save(page, time.Now().UTC()); err != nil {
+			return result, fmt.Errorf("archive page: %w", err)
+		}
+	}
+	return o.extract(ctx, ext, page, fields, result)
+}
+
+type archiveKey struct{}
+type pageArchive interface {
+	Save(*model.Page, time.Time) (string, error)
+}
+
+// WithArchive 让本次任务的所有列表页和详情页都在提取前归档。
+func WithArchive(ctx context.Context, archive pageArchive) context.Context {
+	return context.WithValue(ctx, archiveKey{}, archive)
+}
+
+// Replay 仅运行路由、提取和清洗，保留归档时间，不访问网络或任务队列。
+func (o *Orchestrator) Replay(ctx context.Context, page *model.Page, fields []string, capturedAt time.Time) (*model.ScrapeResult, error) {
+	if page == nil || capturedAt.IsZero() {
+		return nil, errors.New("invalid archived page")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	ext := extractor.Match(page.URL)
+	if ext == nil {
+		return nil, ErrNoExtractor
+	}
+	result := &model.ScrapeResult{URL: page.URL, Timestamp: capturedAt, Metadata: model.ResultMeta{FetcherType: "archive"}}
+	return o.extract(ctx, ext, page, fields, result)
+}
+
+func (o *Orchestrator) extract(ctx context.Context, ext extractor.Extractor, page *model.Page, fields []string, result *model.ScrapeResult) (*model.ScrapeResult, error) {
 	// Step 6: 提取字段
 	extractStart := time.Now()
 	rawFields, err := ext.Extract(page, fields)

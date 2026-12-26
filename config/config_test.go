@@ -31,6 +31,12 @@ func TestDefault(t *testing.T) {
 	if c.Scheduler.SiteInterval <= 0 {
 		t.Errorf("Scheduler.SiteInterval should be > 0, got %v", c.Scheduler.SiteInterval)
 	}
+	if c.Store.ArchiveDir != "" {
+		t.Errorf("Store.ArchiveDir = %q, want empty", c.Store.ArchiveDir)
+	}
+	if c.Store.ArchiveRetention != 0 {
+		t.Errorf("Store.ArchiveRetention = %v, want 0", c.Store.ArchiveRetention)
+	}
 }
 
 // TestLoad 验证从完整 YAML 加载配置，含 time.Duration 字符串解析。
@@ -47,6 +53,8 @@ scheduler:
   site_interval: 3s
 store:
   path: custom.db
+  archive_dir: custom-archive
+  archive_retention: 72h
 `)
 
 	c, err := Load(path)
@@ -77,6 +85,12 @@ store:
 	if c.Store.Path != "custom.db" {
 		t.Errorf("path = %q, want custom.db", c.Store.Path)
 	}
+	if c.Store.ArchiveDir != "custom-archive" {
+		t.Errorf("archive_dir = %q, want custom-archive", c.Store.ArchiveDir)
+	}
+	if c.Store.ArchiveRetention != 72*time.Hour {
+		t.Errorf("archive_retention = %v, want 72h", c.Store.ArchiveRetention)
+	}
 }
 
 // TestLoadPartial 验证配置文件只写部分字段时，其余保持默认值。
@@ -102,6 +116,12 @@ func TestLoadPartial(t *testing.T) {
 	if c.Store.Path != Default().Store.Path {
 		t.Errorf("path should stay default, got %q", c.Store.Path)
 	}
+	if c.Store.ArchiveDir != Default().Store.ArchiveDir {
+		t.Errorf("archive_dir should stay default, got %q", c.Store.ArchiveDir)
+	}
+	if c.Store.ArchiveRetention != Default().Store.ArchiveRetention {
+		t.Errorf("archive_retention should stay default, got %v", c.Store.ArchiveRetention)
+	}
 }
 
 func TestConfigValidate(t *testing.T) {
@@ -115,6 +135,7 @@ func TestConfigValidate(t *testing.T) {
 		{"negative poll interval", func(c *Config) { c.Scheduler.PollInterval = -time.Second }},
 		{"zero max concurrency", func(c *Config) { c.Scheduler.MaxConcurrency = 0 }},
 		{"negative max concurrency", func(c *Config) { c.Scheduler.MaxConcurrency = -1 }},
+		{"negative archive retention", func(c *Config) { c.Store.ArchiveRetention = -time.Second }},
 	}
 
 	for _, tt := range tests {
@@ -125,6 +146,24 @@ func TestConfigValidate(t *testing.T) {
 				t.Fatal("Validate succeeded, want error")
 			}
 		})
+	}
+}
+
+func TestLoadAllowsPermanentArchive(t *testing.T) {
+	path := writeTempConfig(t, "store:\n  archive_dir: archive\n  archive_retention: 0s\n")
+
+	c, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if c.Store.ArchiveDir != "archive" {
+		t.Errorf("archive_dir = %q, want archive", c.Store.ArchiveDir)
+	}
+	if c.Store.ArchiveRetention != 0 {
+		t.Errorf("archive_retention = %v, want 0", c.Store.ArchiveRetention)
+	}
+	if err := c.Validate(); err != nil {
+		t.Fatalf("Validate: %v", err)
 	}
 }
 

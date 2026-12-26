@@ -25,6 +25,8 @@ scheduler:
   site_interval: 3s
 store:
   path: from-config.db
+  archive_dir: archive-from-config
+  archive_retention: 72h
 `
 
 func TestLoadConfig(t *testing.T) {
@@ -47,7 +49,11 @@ func TestLoadConfig(t *testing.T) {
 			ResultTTL:      12 * time.Hour,
 			SiteInterval:   3 * time.Second,
 		},
-		Store:   config.StoreConfig{Path: "from-config.db"},
+		Store: config.StoreConfig{
+			Path:             "from-config.db",
+			ArchiveDir:       "archive-from-config",
+			ArchiveRetention: 72 * time.Hour,
+		},
 		Browser: defaults.Browser,
 	}
 	cliCfg := config.Config{
@@ -62,7 +68,11 @@ func TestLoadConfig(t *testing.T) {
 			ResultTTL:      48 * time.Hour,
 			SiteInterval:   750 * time.Millisecond,
 		},
-		Store:   config.StoreConfig{Path: "from-flag.db"},
+		Store: config.StoreConfig{
+			Path:             "from-flag.db",
+			ArchiveDir:       "archive-from-flag",
+			ArchiveRetention: 48 * time.Hour,
+		},
 		Browser: defaults.Browser,
 	}
 	cliDefaultRetryCfg := cliCfg
@@ -91,6 +101,10 @@ func TestLoadConfig(t *testing.T) {
 	siteIntervalDefault.Scheduler.SiteInterval = defaults.Scheduler.SiteInterval
 	dbDefault := yamlCfg
 	dbDefault.Store.Path = defaults.Store.Path
+	archiveDirDefault := yamlCfg
+	archiveDirDefault.Store.ArchiveDir = defaults.Store.ArchiveDir
+	archiveRetentionDefault := yamlCfg
+	archiveRetentionDefault.Store.ArchiveRetention = defaults.Store.ArchiveRetention
 
 	customFlags := []string{
 		"--port", "7070",
@@ -99,6 +113,8 @@ func TestLoadConfig(t *testing.T) {
 		"--result-ttl", "48h",
 		"--site-interval", "750ms",
 		"--db", "from-flag.db",
+		"--archive-dir", "archive-from-flag",
+		"--archive-retention", "48h",
 	}
 	tests := []struct {
 		name string
@@ -116,6 +132,8 @@ func TestLoadConfig(t *testing.T) {
 		{"result ttl explicit default", []string{"--config", fullPath, "--result-ttl", defaults.Scheduler.ResultTTL.String()}, ttlDefault},
 		{"site interval explicit default", []string{"--config", fullPath, "--site-interval", defaults.Scheduler.SiteInterval.String()}, siteIntervalDefault},
 		{"database explicit default", []string{"--config", fullPath, "--db", defaults.Store.Path}, dbDefault},
+		{"archive dir explicit default", []string{"--config", fullPath, "--archive-dir", defaults.Store.ArchiveDir}, archiveDirDefault},
+		{"archive retention explicit default", []string{"--config", fullPath, "--archive-retention", defaults.Store.ArchiveRetention.String()}, archiveRetentionDefault},
 	}
 
 	for _, tt := range tests {
@@ -144,6 +162,8 @@ func TestLoadConfigErrors(t *testing.T) {
 		{"zero poll interval", []string{"--poll-interval", "0s"}, nil},
 		{"zero concurrency", []string{"--concurrency", "0"}, nil},
 		{"negative concurrency", []string{"--concurrency", "-1"}, nil},
+		{"invalid archive retention", []string{"--archive-retention", "forever"}, nil},
+		{"negative archive retention", []string{"--archive-retention", "-1s"}, nil},
 		{"help", []string{"--help"}, flag.ErrHelp},
 	}
 
