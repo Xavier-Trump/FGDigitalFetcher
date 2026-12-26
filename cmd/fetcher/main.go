@@ -38,6 +38,10 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "export" {
+		os.Exit(runExport(context.Background(), os.Args[2:], os.Stdout, os.Stderr))
+	}
+
 	var (
 		urlFlag      = flag.String("url", "", "直接抓取指定 URL")
 		siteFlag     = flag.String("site", "all", "站点筛选：cnhnb | roujiaosuo | all")
@@ -84,6 +88,7 @@ func usage() {
 
 用法:
   %s [flags]
+  %s export [flags]                             从 SQLite 导出最新结果或历史结果
 
 示例:
   %s --site cnhnb --province 广西                抓惠农网辣椒（广西）
@@ -93,10 +98,12 @@ func usage() {
   %s --search 椒                                中文模糊搜索品种
   %s --url https://www.cnhnb.com/hangqing/lajiao/  直接抓指定 URL
   %s --save --site cnhnb --all-provinces        抓取并写入 SQLite
+  %s export --format csv --output prices.csv    导出最新结果为 CSV
 
 Flags:
-`, prog, prog, prog, prog, prog, prog, prog, prog)
+`, prog, prog, prog, prog, prog, prog, prog, prog, prog, prog)
 	flag.PrintDefaults()
+	fmt.Fprintf(os.Stderr, "\n运行 %s export --help 查看导出命令的完整参数。\n", prog)
 }
 
 // searchAndPrint 打印中文模糊搜索品种的结果。
