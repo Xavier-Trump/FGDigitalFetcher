@@ -16,7 +16,6 @@ import (
 	"log"
 	"os"
 	"os/signal"
-	"strconv"
 	"syscall"
 	"time"
 
@@ -34,26 +33,10 @@ import (
 )
 
 func main() {
-	cfg := config.Default()
-
-	var configPath string
-	flag.StringVar(&configPath, "config", "", "配置文件路径（YAML，缺省用内置默认值）")
-	flag.IntVar(&cfg.Server.Port, "port", cfg.Server.Port, "HTTP 监听端口")
-	flag.DurationVar(&cfg.Scheduler.PollInterval, "poll-interval", cfg.Scheduler.PollInterval, "轮询 pending 任务的间隔")
-	flag.IntVar(&cfg.Scheduler.MaxConcurrency, "concurrency", cfg.Scheduler.MaxConcurrency, "最大并发执行数")
-	flag.DurationVar(&cfg.Scheduler.ResultTTL, "result-ttl", cfg.Scheduler.ResultTTL, "URL 去重有效期")
-	flag.DurationVar(&cfg.Scheduler.SiteInterval, "site-interval", cfg.Scheduler.SiteInterval, "同一站点两次请求最小间隔")
-	flag.StringVar(&cfg.Store.Path, "db", cfg.Store.Path, "SQLite 数据库文件路径")
-	flag.Parse()
-
-	// 加载配置文件（若指定），再用命令行显式指定的 flag 覆盖
-	if configPath != "" {
-		fileCfg, err := config.Load(configPath)
-		if err != nil {
-			log.Fatalf("加载配置失败: %v", err)
-		}
-		cfg = fileCfg
-		applyFlagOverrides(&cfg)
+	fs := flag.NewFlagSet(os.Args[0], flag.ExitOnError)
+	cfg, err := loadConfig(os.Args[1:], fs)
+	if err != nil {
+		log.Fatalf("加载配置失败: %v", err)
 	}
 
 	// 打开数据库（含建表迁移）
@@ -65,7 +48,8 @@ func main() {
 
 	// 组装爬虫核心：HTTP 抓取 + 浏览器抓取（SPA）+ 默认管线
 	httpF := fetcher.NewHTTPFetcher(nil)
-	browserF, err := fetcher.NewBrowserFetcher(fetcher.BrowserOptions{
+	var browserF fetcher.Fetcher
+	browser, err := fetcher.NewBrowserFetcher(fetcher.BrowserOptions{
 		Headless:     cfg.Browser.Headless,
 		ExecPath:     cfg.Browser.ExecPath,
 		WaitSelector: cfg.Browser.WaitSelector,
@@ -73,9 +57,9 @@ func main() {
 	})
 	if err != nil {
 		log.Printf("警告：浏览器初始化失败（SPA 站点抓取不可用）: %v", err)
-		browserF = nil
 	} else {
-		defer browserF.Close()
+		browserF = browser
+		defer browser.Close()
 	}
 	pipe := pipeline.DefaultPipeline()
 	orch := orchestrator.New(httpF, browserF, pipe)
@@ -115,23 +99,48 @@ func main() {
 	log.Println("已退出")
 }
 
-// applyFlagOverrides 用命令行「显式指定」的 flag 覆盖配置文件里的值。
-// flag.Visit 只回调用户实际传过的 flag（不含默认值），因此未指定的项保持文件值。
-func applyFlagOverrides(cfg *config.Config) {
-	flag.Visit(func(f *flag.Flag) {
+// loadConfig 加载可选 YAML 配置，并用命令行显式指定的 flag 覆盖同名项。
+func loadConfig(args []string, fs *flag.FlagSet) (config.Config, error) {
+	defaults := config.Default()
+	overrides := defaults
+	var configPath string
+
+	fs.StringVar(&configPath, "config", "", "配置文件路径（YAML，缺省用内置默认值）")
+	fs.IntVar(&overrides.Server.Port, "port", defaults.Server.Port, "HTTP 监听端口")
+	fs.DurationVar(&overrides.Scheduler.PollInterval, "poll-interval", defaults.Scheduler.PollInterval, "轮询 pending 任务的间隔")
+	fs.IntVar(&overrides.Scheduler.MaxConcurrency, "concurrency", defaults.Scheduler.MaxConcurrency, "最大并发执行数")
+	fs.DurationVar(&overrides.Scheduler.ResultTTL, "result-ttl", defaults.Scheduler.ResultTTL, "URL 去重有效期")
+	fs.DurationVar(&overrides.Scheduler.SiteInterval, "site-interval", defaults.Scheduler.SiteInterval, "同一站点两次请求最小间隔")
+	fs.StringVar(&overrides.Store.Path, "db", defaults.Store.Path, "SQLite 数据库文件路径")
+
+	if err := fs.Parse(args); err != nil {
+		return config.Config{}, err
+	}
+
+	cfg := defaults
+	if configPath != "" {
+		loaded, err := config.Load(configPath)
+		if err != nil {
+			return config.Config{}, err
+		}
+		cfg = loaded
+	}
+
+	fs.Visit(func(f *flag.Flag) {
 		switch f.Name {
 		case "port":
-			cfg.Server.Port, _ = strconv.Atoi(f.Value.String())
+			cfg.Server.Port = overrides.Server.Port
 		case "poll-interval":
-			cfg.Scheduler.PollInterval, _ = time.ParseDuration(f.Value.String())
+			cfg.Scheduler.PollInterval = overrides.Scheduler.PollInterval
 		case "concurrency":
-			cfg.Scheduler.MaxConcurrency, _ = strconv.Atoi(f.Value.String())
+			cfg.Scheduler.MaxConcurrency = overrides.Scheduler.MaxConcurrency
 		case "result-ttl":
-			cfg.Scheduler.ResultTTL, _ = time.ParseDuration(f.Value.String())
+			cfg.Scheduler.ResultTTL = overrides.Scheduler.ResultTTL
 		case "site-interval":
-			cfg.Scheduler.SiteInterval, _ = time.ParseDuration(f.Value.String())
+			cfg.Scheduler.SiteInterval = overrides.Scheduler.SiteInterval
 		case "db":
-			cfg.Store.Path = f.Value.String()
+			cfg.Store.Path = overrides.Store.Path
 		}
 	})
+	return cfg, nil
 }

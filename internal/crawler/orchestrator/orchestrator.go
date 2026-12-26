@@ -40,13 +40,14 @@ var ErrNoExtractor = errors.New("no extractor for url")
 // 和字段列表，返回结构化结果"。
 type Orchestrator struct {
 	httpFetcher    fetcher.Fetcher // HTTP 直取
-	browserFetcher fetcher.Fetcher // 浏览器渲染（预留，可 nil）
+	browserFetcher fetcher.Fetcher // 浏览器渲染（可 nil）
 	pipeline       *pipeline.Pipeline
 }
 
 // New 创建一个 Orchestrator。
 //
-// httpFetcher 必须非 nil；browserFetcher 可为 nil（尚未实现时，遇到需要浏览器的站点会返回明确错误而不是 panic）。
+// httpFetcher 必须非 nil；browserFetcher 可为 nil（例如浏览器初始化失败或仅抓取 HTTP 站点），
+// 此时遇到需要浏览器渲染的站点会返回明确错误而不是 panic。
 // pipe 可为 nil——传 nil 时跳过 Pipeline 处理（用于纯提取场景或测试）。
 func New(httpFetcher fetcher.Fetcher, browserFetcher fetcher.Fetcher, pipe *pipeline.Pipeline) *Orchestrator {
 	return &Orchestrator{
@@ -59,8 +60,9 @@ func New(httpFetcher fetcher.Fetcher, browserFetcher fetcher.Fetcher, pipe *pipe
 // Execute 对指定 URL 执行一次完整抓取。
 //
 // fields 是要提取的语义字段名列表（如 ["price_list","category"]）。
-// 返回值永远非 nil——即使整体失败也组装成带 Errors 的 ScrapeResult，
-// 让调用方（Scheduler）能统一处理并回传。
+// result 永远非 nil。URL 校验、无匹配 Extractor、限流取消、认证、Fetcher 选择或抓取失败时，
+// 返回非 nil error；提取整体失败时返回 nil error，并将错误写入 result.Errors；
+// Pipeline 错误也只写入 result.Errors。
 func (o *Orchestrator) Execute(ctx context.Context, url string, fields []string) (*model.ScrapeResult, error) {
 	result := &model.ScrapeResult{
 		URL:       url,

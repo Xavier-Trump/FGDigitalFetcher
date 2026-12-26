@@ -73,6 +73,7 @@ func (s *SQLiteStore) SaveResult(ctx context.Context, r *model.ScrapeResult) err
 			fields_json = excluded.fields_json,
 			meta_json   = excluded.meta_json,
 			errors_json = excluded.errors_json,
+			is_deleted  = 0,
 			updated_at  = excluded.updated_at
 	`, r.URL, domain, string(fieldsJSON), string(metaJSON), string(errorJSON), now, now)
 	if err != nil {
@@ -95,7 +96,6 @@ func (s *SQLiteStore) GetResultByURL(ctx context.Context, url string) (*model.Sc
 	row := s.db.QueryRowContext(ctx, `
 		SELECT url, fields_json, meta_json, errors_json
 		FROM scrape_results WHERE url = ? AND is_deleted = 0
-		ORDER BY created_at DESC LIMIT 1
 		`, url)
 	return scanResult(row)
 }
@@ -105,7 +105,7 @@ func (s *SQLiteStore) ListResults(ctx context.Context, offset, limit int) ([]*mo
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT url, fields_json, meta_json, errors_json
 		FROM scrape_results WHERE is_deleted = 0
-		ORDER BY created_at DESC LIMIT ? OFFSET ?
+		ORDER BY updated_at DESC, id DESC LIMIT ? OFFSET ?
 	`, limit, offset)
 	if err != nil {
 		return nil, fmt.Errorf("list results: %w", err)
@@ -136,10 +136,13 @@ func (s *SQLiteStore) DeleteResult(ctx context.Context, id int64) error {
 
 // IsDuplicate 判断 URL 在 ttl 内是否已抓取过。
 func (s *SQLiteStore) IsDuplicate(ctx context.Context, url string, ttl time.Duration) (bool, error) {
+	if ttl <= 0 {
+		return false, nil
+	}
 	var count int
 	err := s.db.QueryRowContext(ctx, `
 		SELECT COUNT(*) FROM scrape_results
-		WHERE url = ? AND is_deleted = 0 AND created_at > ?
+		WHERE url = ? AND is_deleted = 0 AND updated_at > ?
 	`, url, time.Now().Add(-ttl)).Scan(&count)
 	if err != nil {
 		return false, fmt.Errorf("is duplicate: %w", err)

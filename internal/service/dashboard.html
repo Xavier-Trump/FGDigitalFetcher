@@ -91,12 +91,14 @@
     #crawl-btn:hover { background: #2b4a35; }
     #crawl-btn:disabled { background: #9fb3a5; cursor: not-allowed; }
     #crawl-btn.crawling { background: #b8912f; }
-    #refresh-btn {
+    #refresh-btn, #more-btn {
       appearance: none; border: 1px solid var(--field-line); cursor: pointer;
       background: var(--field-bg); color: var(--ink);
       padding: 7px 16px; border-radius: 8px; font-size: 13px; font-family: inherit;
     }
-    #refresh-btn:hover { border-color: var(--moss); }
+    #more-btn { display: block; margin: 0 auto 36px; }
+    #more-btn[hidden] { display: none; }
+    #refresh-btn:hover, #more-btn:hover { border-color: var(--moss); }
     .hint { font-size: 12px; color: var(--muted); }
 
     /* ── 站点模块 ─────────────────────────── */
@@ -210,7 +212,8 @@
     还没有抓取结果<br><span style="font-size:12px">选好站点和品种，点「开始抓取」</span>
   </div>
 
-  <div class="toast" id="toast"></div>
+  <button id="more-btn" hidden>加载更多结果</button>
+  <div class="toast" id="toast" role="status"></div>
 
   <script>
     const $ = (s) => document.querySelector(s);
@@ -224,7 +227,7 @@
     let results = [];        // 抓取结果
     let currentSite = '';    // 当前 tab（'' = 全部）
     let currentCat = '';     // 当前选中品种
-    let polling = null;      // 抓取后轮询定时器
+    let crawling = false;
 
     function toast(msg) {
       const t = $('#toast');
@@ -296,7 +299,7 @@
 
       // 抓取按钮
       const btn = $('#crawl-btn');
-      btn.disabled = !src || polling != null;
+      btn.disabled = !src || crawling;
       $('#grab-hint').textContent = src ? '' : '先选一个站点';
     }
 
@@ -307,20 +310,22 @@
 
     /* ── 抓取 ── */
     async function doCrawl() {
-      if (!currentSite || polling) return;
+      if (!currentSite || crawling) return;
       const province = $('#province').value;
-      const body = {
-        site: currentSite,
-        category: currentCat || '',
-      };
+      const body = { site: currentSite, category: currentCat.trim() };
+      if (!province && !body.category) {
+        toast('全国抓取请先填写品种，或选择省份使用默认品种');
+        $('#cat').focus();
+        return;
+      }
       if (province === '__all__') body.all_provinces = true;
       else if (province) body.province = province;
 
       const btn = $('#crawl-btn');
+      crawling = true;
       btn.classList.add('crawling');
       btn.textContent = '抓取中…';
       btn.disabled = true;
-
       try {
         const r = await fetch('/api/crawl', {
           method: 'POST',
@@ -328,48 +333,79 @@
           body: JSON.stringify(body),
         });
         const d = await r.json();
-        if (!r.ok) { toast('提交失败：' + (d.error || r.status)); return; }
-        toast(`已提交 ${d.count} 个任务，开始抓取…`);
-        waitTasks(d.task_ids || []);
-      } catch (e) { toast('提交失败：' + e.message); }
-      finally {
+        if (!r.ok) {
+          toast(r.status === 400 ? '请检查品种名称和省份组合，部分品种仅支持全国抓取' : '提交失败：' + (d.error || r.status));
+          return;
+        }
+        toast('已提交 ' + d.count + ' 个任务，开始抓取…');
+        await waitTasks(d.task_ids);
+        await loadResults();
+        loadStatus();
+      } catch (e) {
+        toast('抓取请求出错：' + e.message);
+      } finally {
+        crawling = false;
         btn.classList.remove('crawling');
         btn.textContent = '开始抓取';
+        btn.disabled = !currentSite;
       }
     }
 
-    function waitTasks(ids) {
-      clearInterval(polling);
-      polling = setInterval(async () => {
-        let finished = 0;
-        for (const id of ids) {
-          try {
-            const r = await fetch('/api/tasks/' + id);
-            const t = await r.json();
-            if (t.status === 'done' || t.status === 'failed') finished++;
-            if (t.status === 'failed') toast(`任务 #${id} 失败：${t.error_msg || '未知原因'}`);
-          } catch { finished++; }
+    async function waitTasks(ids) {
+      const pending = new Set(ids);
+      let failed = 0;
+      let firstError = '';
+      while (pending.size) {
+        await new Promise(resolve => setTimeout(resolve, 2500));
+        for (const id of pending) {
+          const r = await fetch('/api/tasks/' + id);
+          if (!r.ok) throw new Error('无法查询任务 #' + id);
+          const task = await r.json();
+          if (task.status === 'failed' || task.status === 'cancelled') {
+            failed++;
+            firstError ||= task.error_msg || (task.status === 'cancelled' ? '任务已取消' : '抓取失败');
+          } else if (task.status !== 'done') {
+            continue;
+          }
+          pending.delete(id);
         }
-        if (finished >= ids.length) {
-          clearInterval(polling);
-          polling = null;
-          updatePicker();
-          toast('抓取完成');
-          await loadResults();
-        }
-      }, 2500);
+      }
+      toast(failed ? failed + ' 个任务未完成：' + firstError : '抓取完成');
     }
     $('#crawl-btn').onclick = doCrawl;
 
     /* ── 结果渲染 ── */
-    async function loadResults() {
+    const pageSize = 50;
+    const more = $('#more-btn');
+    let nextOffset = 0;
+    let resultsRequest;
+    async function loadResults(append = false) {
+      // 刷新时取消旧请求，避免慢响应覆盖新数据。多取一条判断是否还有下一页。
+      resultsRequest?.abort();
+      resultsRequest = new AbortController();
+      const offset = append ? nextOffset : 0;
+      more.disabled = true;
       try {
-        const r = await fetch('/api/results');
-        const d = await r.json();
-        results = d.results || [];
+        const r = await fetch('/api/results?offset=' + offset + '&limit=' + (pageSize + 1), {
+          signal: resultsRequest.signal,
+        });
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        const page = (await r.json()).results || [];
+        const rows = page.slice(0, pageSize);
+        // 抓取期间更新时间可能改变分页边界，同一 URL 只展示一次。
+        const byURL = new Map((append ? results : []).map(row => [row.URL, row]));
+        for (const row of rows) byURL.set(row.URL, row);
+        results = Array.from(byURL.values());
+        nextOffset = offset + rows.length;
+        more.hidden = page.length <= pageSize;
         renderModules();
-      } catch { results = []; renderModules(); }
+      } catch (e) {
+        if (e.name === 'AbortError') return;
+        toast('结果加载失败：' + e.message);
+      }
+      more.disabled = false;
     }
+    more.onclick = () => loadResults(true);
 
     function hostOf(url) {
       try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return url; }
@@ -392,7 +428,7 @@
       const keys = Object.keys(bySite);
       const visible = keys.filter(k => !currentSite || k === currentSite);
 
-      $('#empty').hidden = visible.length > 0;
+      $('#empty').hidden = visible.length > 0 || !more.hidden;
       for (const st of visible) {
         wrap.appendChild(renderModule(st, bySite[st]));
       }

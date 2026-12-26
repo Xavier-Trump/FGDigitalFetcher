@@ -183,6 +183,37 @@ func TestRateLimiterNegativeWaitFastPath(t *testing.T) {
 	}
 }
 
+func TestRateLimiterIdleSlotStartsFreshInterval(t *testing.T) {
+	const interval = 100 * time.Millisecond
+	rl := NewRateLimiter(interval, task.SiteKey)
+	url := "http://www.cnhnb.com/p/1.html"
+	site := task.SiteKey(url)
+
+	// 模拟站点已空闲：旧槽位已经过期，下一请求应立即发出，并重新占用完整间隔。
+	rl.mu.Lock()
+	rl.nextFetch[site] = time.Now().Add(-time.Second)
+	rl.mu.Unlock()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+
+	start := time.Now()
+	if err := rl.Wait(ctx, url); err != nil {
+		t.Fatalf("first Wait after idle: %v", err)
+	}
+	if elapsed := time.Since(start); elapsed >= interval/2 {
+		t.Fatalf("expected first Wait after idle to return immediately (< %v), got %v", interval/2, elapsed)
+	}
+
+	start = time.Now()
+	if err := rl.Wait(ctx, url); err != nil {
+		t.Fatalf("second Wait after idle: %v", err)
+	}
+	if elapsed := time.Since(start); elapsed < interval/2 || elapsed >= 2*interval {
+		t.Fatalf("expected second Wait after idle to take about %v, got %v", interval, elapsed)
+	}
+}
+
 func TestRateLimiterZeroInterval(t *testing.T) {
 	rl := NewRateLimiter(0, task.SiteKey)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)

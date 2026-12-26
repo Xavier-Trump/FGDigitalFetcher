@@ -6,6 +6,8 @@ package service
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"sync"
 	"time"
 
@@ -26,7 +28,7 @@ type executor interface {
 
 // Scheduler 是常驻调度器，整个爬虫系统的「心跳」。
 //
-// 循环从 store 取 pending 任务 → 站点限流 → 去重 → executor 执行 →
+// 循环从 store 取 pending 任务 → 去重 → 站点限流 → executor 执行 →
 // 结果入库并回写任务状态。tasks 表是唯一事实来源，重启后 pending 任务不丢。
 type Scheduler struct {
 	store          store.Store
@@ -37,7 +39,7 @@ type Scheduler struct {
 	resultTTL      time.Duration
 
 	mu          sync.Mutex
-	active      int
+	activeURLs  map[string]bool
 	lastPollAt  time.Time
 	lastPollErr string
 }
@@ -51,6 +53,7 @@ func NewScheduler(st store.Store, exec executor, limiter *middleware.RateLimiter
 		pollInterval:   cfg.PollInterval,
 		maxConcurrency: cfg.MaxConcurrency,
 		resultTTL:      cfg.ResultTTL,
+		activeURLs:     make(map[string]bool),
 	}
 }
 
@@ -91,53 +94,93 @@ func (s *Scheduler) poll(ctx context.Context, sem chan struct{}) {
 			return
 		}
 
+		// 同 URL 的后续任务留在队列中，等前一次写入后再检查字段和 TTL。
+		if !s.reserveURL(t.URL) {
+			<-sem
+			continue
+		}
 		if err := s.store.UpdateTaskStatus(ctx, t.ID, model.TaskRunning, 0, ""); err != nil {
+			s.releaseURL(t.URL)
 			<-sem
 			s.setPollErr(err)
 			continue
 		}
 
-		s.incActive()
 		go func(t *model.Task) {
-			defer func() { <-sem; s.decActive() }()
+			defer func() { <-sem }()
+			defer s.releaseURL(t.URL)
 			s.execute(ctx, t)
 		}(t)
 	}
 }
 
-// execute 执行单个任务并回写状态。
+// execute 让缓存命中与新抓取共用同一条结果关联和状态回写路径。
 func (s *Scheduler) execute(ctx context.Context, t *model.Task) {
-	// 去重：TTL 内已成功抓过则直接标记完成
-	if dup, err := s.store.IsDuplicate(ctx, t.URL, s.resultTTL); err == nil && dup {
-		s.store.UpdateTaskStatus(ctx, t.ID, model.TaskDone, 0, "")
-		return
+	err := s.ensureResult(ctx, t)
+	var resultID int64
+	if err == nil {
+		resultID, err = s.store.GetResultIDByURL(ctx, t.URL)
+		if err == nil && resultID == 0 {
+			err = errors.New("result not found after scrape")
+		}
+	}
+	if err != nil {
+		err = s.store.UpdateTaskStatus(ctx, t.ID, model.TaskFailed, 0, err.Error())
+	} else {
+		err = s.store.UpdateTaskStatus(ctx, t.ID, model.TaskDone, resultID, "")
+	}
+	if err != nil {
+		s.setPollErr(err)
+	}
+}
+
+func (s *Scheduler) ensureResult(ctx context.Context, t *model.Task) error {
+	recent, err := s.store.IsDuplicate(ctx, t.URL, s.resultTTL)
+	if err != nil {
+		return err
+	}
+	if recent {
+		cached, err := s.store.GetResultByURL(ctx, t.URL)
+		if err != nil {
+			return err
+		}
+		if validateResult(cached, t.Fields) == nil {
+			return nil
+		}
 	}
 
-	// 站点级限流错峰
 	if err := s.limiter.Wait(ctx, t.URL); err != nil {
-		s.store.UpdateTaskStatus(ctx, t.ID, model.TaskFailed, 0, err.Error())
-		return
+		return err
 	}
-
 	result, err := s.exec.Execute(ctx, t.URL, t.Fields)
 	if err != nil {
-		s.store.UpdateTaskStatus(ctx, t.ID, model.TaskFailed, 0, err.Error())
-		return
+		return err
 	}
-
-	// 提取失败（如反爬拦截）以 result.Errors 返回，视作失败任务不入库
-	if len(result.Errors) > 0 {
-		s.store.UpdateTaskStatus(ctx, t.ID, model.TaskFailed, 0, firstErrorMsg(result.Errors))
-		return
+	if err := validateResult(result, t.Fields); err != nil {
+		return err
 	}
-
-	// 入库，并把结果 ID 关联回任务
 	if err := s.store.SaveResult(ctx, result); err != nil {
-		s.store.UpdateTaskStatus(ctx, t.ID, model.TaskFailed, 0, "save result: "+err.Error())
-		return
+		return fmt.Errorf("save result: %w", err)
 	}
-	resultID, _ := s.store.GetResultIDByURL(ctx, result.URL)
-	s.store.UpdateTaskStatus(ctx, t.ID, model.TaskDone, resultID, "")
+	return nil
+}
+
+func validateResult(result *model.ScrapeResult, fields []string) error {
+	if result == nil {
+		return errors.New("missing scrape result")
+	}
+	if len(result.Errors) > 0 {
+		return errors.New(result.Errors[0].Message)
+	}
+	if len(result.Fields) == 0 {
+		return errors.New("empty scrape result")
+	}
+	for _, name := range fields {
+		if result.Fields[name].Value == nil {
+			return fmt.Errorf("missing requested field: %s", name)
+		}
+	}
+	return nil
 }
 
 // recoverStaleRunning 把中断残留的 running 任务重置为 pending。
@@ -165,15 +208,19 @@ func (s *Scheduler) setPollOK() {
 	s.lastPollErr = ""
 }
 
-func (s *Scheduler) incActive() {
+func (s *Scheduler) reserveURL(url string) bool {
 	s.mu.Lock()
-	s.active++
-	s.mu.Unlock()
+	defer s.mu.Unlock()
+	if s.activeURLs[url] {
+		return false
+	}
+	s.activeURLs[url] = true
+	return true
 }
 
-func (s *Scheduler) decActive() {
+func (s *Scheduler) releaseURL(url string) {
 	s.mu.Lock()
-	s.active--
+	delete(s.activeURLs, url)
 	s.mu.Unlock()
 }
 
@@ -181,7 +228,7 @@ func (s *Scheduler) decActive() {
 func (s *Scheduler) ActiveCount() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.active
+	return len(s.activeURLs)
 }
 
 // LastPoll 返回上次轮询时间与错误（如有）。
@@ -189,11 +236,4 @@ func (s *Scheduler) LastPoll() (time.Time, string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.lastPollAt, s.lastPollErr
-}
-
-func firstErrorMsg(errs []model.FieldError) string {
-	if len(errs) == 0 {
-		return ""
-	}
-	return errs[0].Message
 }

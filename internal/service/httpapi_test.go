@@ -385,6 +385,60 @@ func TestAPIResults(t *testing.T) {
 	}
 }
 
+// TestAPIResultsPageBeyondTwenty 验证真实结果接口能翻到默认 20 条之后的最后一页。
+func TestAPIResultsPageBeyondTwenty(t *testing.T) {
+	api, st := newTestAPI(t)
+	h := api.Routes()
+	ctx := context.Background()
+
+	const total = 25
+	for i := 0; i < total; i++ {
+		if err := st.SaveResult(ctx, &model.ScrapeResult{
+			URL:    fmt.Sprintf("https://example.com/results/page/%02d", i),
+			Fields: map[string]model.FieldResult{},
+		}); err != nil {
+			t.Fatalf("SaveResult(%d): %v", i, err)
+		}
+	}
+
+	decodePage := func(path string) (int, []model.ScrapeResult) {
+		t.Helper()
+		rr := doReq(t, h, http.MethodGet, path, "")
+		if rr.Code != http.StatusOK {
+			t.Fatalf("GET %s status = %d, want 200; body=%s", path, rr.Code, rr.Body.String())
+		}
+		var page struct {
+			Count   int                  `json:"count"`
+			Results []model.ScrapeResult `json:"results"`
+		}
+		if err := json.NewDecoder(rr.Body).Decode(&page); err != nil {
+			t.Fatalf("decode %s: %v", path, err)
+		}
+		return page.Count, page.Results
+	}
+
+	firstCount, first := decodePage("/api/results")
+	if firstCount != 20 || len(first) != 20 {
+		t.Fatalf("default page returned count=%d len=%d, want 20", firstCount, len(first))
+	}
+
+	lastCount, last := decodePage("/api/results?offset=20&limit=5")
+	if lastCount != 5 || len(last) != 5 {
+		t.Fatalf("last page returned count=%d len=%d, want 5", lastCount, len(last))
+	}
+
+	seen := make(map[string]bool, total)
+	for _, result := range append(first, last...) {
+		if seen[result.URL] {
+			t.Errorf("result %q appeared on both pages", result.URL)
+		}
+		seen[result.URL] = true
+	}
+	if len(seen) != total {
+		t.Errorf("pages contained %d distinct results, want %d", len(seen), total)
+	}
+}
+
 // TestAPIStatus 验证状态端点返回 200 且含 active_tasks 字段。
 func TestAPIStatus(t *testing.T) {
 	api, _ := newTestAPI(t)

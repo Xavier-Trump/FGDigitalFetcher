@@ -2,196 +2,129 @@
 
 # FGDigitalFetcher — Agricultural Product Price Crawler
 
-> **Background**: FGDigitalFetcher is a price crawler for agricultural products that I originally started during my internship. At the time, I was primarily responsible for developing the service and crawler layers. Since then, I have independently built out the rest of the application — the self-hosted HTTP API, the resident scheduler, SQLite persistence, the data dashboard, and SPA scraping (BrowserFetcher) — completing the full software architecture.
+> **Background**: FGDigitalFetcher began as an agricultural price crawler during my internship, where I mainly worked on the service and crawler layers. I later independently built out the self-hosted HTTP API, resident scheduler, SQLite persistence, local dashboard, and SPA scraping framework (`BrowserFetcher`) into a complete end-to-end system.
 
-FGDigitalFetcher is a price-scraping service written in Go. It fetches daily market prices from sites such as Huimin Net (惠农网) and Roujiaosuo (肉交所), supports province-wide traversal across the country, lookup by Chinese product name or keyword, features a built-in Nuxt2 unpacker and anti-crawler rate limiting, and persists cleaned, validated data to SQLite.
+FGDigitalFetcher is a Go price-scraping service for agricultural markets such as Huinong (`cnhnb.com`) and Roujiaosuo (`roujiaosuo.com`). It supports nationwide province traversal, Chinese category and keyword queries, a pure-Go Nuxt2 unpacker, jittered rate limiting, and SQLite persistence.
 
 ## Features
 
-- **Multi-site support**: Huimin Net (agricultural prices) and Roujiaosuo (meat listings) are integrated; adding a site takes just one Extractor file
-- **Nationwide province traversal**: each site maintains its own "province → site ID" mapping (the two sites use different numbering schemes); province short names and full names are normalized, so you can crawl all provinces in one go
-- **Product search by Chinese name**: Huimin Net (63 top-level categories + 29 chili subcategories) and Roujiaosuo (8 meat categories + ~100 subcategories) both support Chinese-name lookup; Roujiaosuo also supports arbitrary Chinese keyword search
-- **Semantic field extraction**: callers pass only field names (e.g. `price_list`, `avg_price`); the CSS selectors are maintained inside each site's Extractor, so a page redesign only touches that one file
-- **Nuxt2 IIFE unpacker**: Huimin Net embeds its market data in minified JS; a pure-Go unpacker restores it to JSON — no browser or Node needed
-- **Anti-crawler defense**: request intervals carry random jitter ([-21%, +100%)), producing human-like timing and lowering ban risk
-- **Data-cleaning pipeline**: trim whitespace → content validation → field validation → type conversion → normalization, composable
-- **SQLite persistence**: WAL mode, soft delete, URL dedup (TTL), zero external dependencies
-- **Pull-based operation**: self-hosted HTTP API + resident Scheduler — enqueue → poll → scrape → store, fully automatic
+- **Multi-site extractors**: Huinong and Roujiaosuo are integrated through a shared extractor registry
+- **Nationwide province traversal**: per-site province-to-ID tables normalized via `internal/geo` for short and official names
+- **Chinese product lookup**: Huinong (63 top-level categories + 29 chili subcategories) and Roujiaosuo (8 meat categories + ~100 subcategories, with `kw` keyword fallback)
+- **Semantic field extraction**: callers request field names (such as `price_list` and `avg_price`) while selectors stay inside each site's extractor
+- **Nuxt2 unpacker**: restores Huinong's embedded JS market payload to JSON in pure Go without a browser or Node.js
+- **Request pacing**: per-site rate limiting with random jitter (`[-21%, +100%)`) to reduce blocking risk
+- **Cleaning pipeline**: composable whitespace trimming, content checks, field validation, type conversion, and normalization
+- **SQLite storage**: WAL mode, soft deletes, and result reuse keyed by URL, TTL, and requested fields, with zero CGO dependencies
+- **Pull-based scheduling**: self-hosted HTTP API paired with a resident `Scheduler` for queueing, claiming, scraping, and persistence
 
 ## Tech Stack
 
 | Component | Choice | Notes |
 |-----------|--------|-------|
-| Language | Go 1.26 | stdlib + goquery + modernc SQLite |
-| Fetching | `net/http` | direct fetch of server-rendered pages |
-| HTML parsing | `goquery` | jQuery-style selectors, used for HTML sites like Roujiaosuo |
-| Data extraction | `encoding/json` | Huimin Net `__NUXT__` data, Extractor output |
-| Storage | `modernc.org/sqlite` | pure-Go driver, no CGO, compiles directly on Windows/Linux |
+| Language | Go 1.26.5 | Standard library, `goquery`, pure-Go SQLite |
+| Fetching | `net/http` | Direct retrieval for server-rendered pages |
+| HTML parsing | `goquery` | CSS selector extraction (e.g., Roujiaosuo) |
+| Data handling | `encoding/json` | `__NUXT__` unpack output and result serialization |
+| Storage | `modernc.org/sqlite` | CGO-free driver for straightforward cross-compilation |
 
 ## Quick Start
 
 ```bash
-# Build
 go build ./...
-
-# Run all tests
 go test ./...
-
-# Static analysis
 go vet ./...
 ```
 
-### Run the CLI
+### CLI
 
 ```bash
-# Fetch Huimin Net chili (Guangxi)
+# Fetch Huinong chili prices for Guangxi
 go run ./cmd/fetcher --site cnhnb --province 广西
 
-# Fetch Huimin Net chili (all provinces)
+# Fetch Huinong default product (chili) across all provinces
 go run ./cmd/fetcher --site cnhnb --all-provinces
 
-# Fetch Tianjiao chili across all provinces
+# Fetch facing-heaven chili (朝天椒) prices across all provinces
 go run ./cmd/fetcher --site cnhnb --category 朝天椒 --all-provinces
 
-# Fuzzy-search product names in Chinese
+# Fuzzy-search Chinese product names
 go run ./cmd/fetcher --search 椒
 
-# Fetch a specific URL and write to SQLite
+# Fetch a specific URL and persist to SQLite
 go run ./cmd/fetcher --url https://www.cnhnb.com/hangqing/lajiao/ --save
 ```
 
-### Local Data Dashboard
+### Local Dashboard
 
-The resident service ships a built-in dashboard. After starting it, open http://localhost:8080/ in a browser:
+Start the resident service and open [http://localhost:8080/](http://localhost:8080/).
 
 ```bash
-go run ./cmd/fetcherd            # or: go run ./cmd/fetcherd --config config.yaml
+go run ./cmd/fetcherd
+# Or with a config file:
+go run ./cmd/fetcherd --config config.yaml
 ```
 
 <p align="center">
-  <img src="docs/dashboard-cnhnb.png" alt="Huimin Net market" width="640">
+  <img src="docs/dashboard-cnhnb.png" alt="Huinong market" width="640">
 </p>
-<p align="center"><em>Huimin Net market module (CNY/jin)</em></p>
+<p align="center"><em>Huinong market module (CNY/jin)</em></p>
 
 <p align="center">
   <img src="docs/dashboard-roujiaosuo.png" alt="Roujiaosuo listings" width="640">
 </p>
 <p align="center"><em>Roujiaosuo listing module (CNY/ton)</em></p>
 
-The dashboard supports: per-site modules that aggregate results (Huimin Net / Roujiaosuo), product search & selection (Huimin Net's 63 categories + Roujiaosuo's 8 major ones), province filtering, and one-click scraping (auto-refresh on completion). It does not poll constantly — data is pulled via a manual "Refresh" button.
+Select a site and enter a product for nationwide queries. For the default product, choose one province or all provinces. The dashboard refreshes after jobs complete. Use **Refresh** to see the latest records or **Load more results** to view older entries.
 
-## Architecture Overview
+### Configuration and API
 
-```mermaid
-flowchart TB
-    API["HTTP API (self-hosted)"]
-    SVC["Service layer (resident Scheduler)"]
-    ORCH["Orchestrator<br/>URL validation → routing → rate limiting (jitter)<br/>→ fetch → extract → Pipeline cleaning"]
-    CRL["Crawler layer: fetcher → extractor → pipeline<br/>Store layer: SQLite persistence + dedup"]
+Explicit CLI flags take precedence over [YAML settings](config.yaml), followed by built-in defaults. Both current sites use HTTP fetching. Browser-based fetching requires Edge or Chrome on the host.
 
-    API <-->|"poll tasks / report results"| SVC
-    SVC --> ORCH
-    ORCH --> CRL
+```bash
+go run ./cmd/fetcherd --config config.yaml --port 8081 --db local.db
 ```
 
-### Core Data Flow
+In another terminal, submit a job and query the results.
 
-```mermaid
-flowchart TB
-    subgraph s1["Request intake & validation"]
-        direction LR
-        A["API passes {URL, field list}"] --> B["validateURL"] --> C["Match routes to site Extractor"] --> D["RateLimit wait (with jitter)"]
-    end
-    subgraph s2["Scrape & persist"]
-        direction RL
-        E["Fetcher fetches page"] --> F["Extractor extracts by field name"] --> G["Pipeline cleans & validates"] --> H["SQLite stores + returns ScrapeResult"]
-    end
-    D --> E
+```bash
+curl -H 'Content-Type: application/json' \
+  -d '{"site":"cnhnb","category":"辣椒","province":"广西"}' \
+  http://localhost:8081/api/crawl
+
+curl 'http://localhost:8081/api/results?offset=0&limit=20'
 ```
 
-## Directory Structure
-
-```
-fetcher/
-├── cmd/
-│   ├── fetcher/
-│   │   └── main.go               # one-shot CLI (--site / --province / --category / --search, etc.)
-│   └── fetcherd/
-│       └── main.go               # resident service entry (HTTP API + Scheduler)
-├── internal/
-│   ├── crawler/
-│   │   ├── fetcher/              # fetch layer: HTTPFetcher, BrowserFetcher (chromedp, Edge/Chrome)
-│   │   ├── extractor/            # extraction layer
-│   │   │   ├── interface.go      # Extractor interface + ProvinceURLBuilder / CategoryURLBuilder
-│   │   │   ├── registry.go       # registry: Register / Match / All
-│   │   │   ├── base.go           # shared helpers
-│   │   │   └── sites/            # ★ site implementations (one subpackage per site, self-registering)
-│   │   │       ├── cnhnb/              # Huimin Net: agricultural prices (CNY/jin)
-│   │   │       └── roujiaosuo/         # Roujiaosuo: meat listings (CNY/ton)
-│   │   ├── orchestrator/         # orchestrator: full pipeline + rate-limit jitter
-│   │   ├── pipeline/             # cleaning pipeline: 5 pluggable steps
-│   │   └── middleware/           # per-site rate limiter (staggered concurrent requests)
-│   ├── geo/                      # province alias normalization (short name / full name → short name)
-│   ├── model/                    # data models: Page, ScrapeResult, Task, FieldError, etc.
-│   ├── store/                    # persistence: SQLite impl + interface abstraction (results + tasks)
-│   ├── task/                     # semantic request → URL-list expansion (shared by CLI & API)
-│   └── service/                  # service layer: Scheduler + HTTP API + dashboard (dashboard.html)
-├── config/
-│   └── config.go                 # config struct + Default + Load (YAML)
-├── config.yaml                   # sample config file
-├── docs/
-│   ├── architecture.md           # architecture document
-│   └── dev-plan.md               # development plan
-└── LICENSE                       # Apache-2.0
-```
+The store keeps one current result per URL. Within the TTL, the scheduler reuses a successful result that covers every requested field. See the [architecture](docs/architecture.en.md) and [development plan](docs/dev-plan.en.md) for details.
 
 ## Integrated Sites
 
-| Site | Files | Data | Price unit | Status |
-|------|-------|------|-----------|--------|
-| Huimin Net `cnhnb.com` | `sites/cnhnb/` | daily per-origin market prices | CNY/jin | ✅ working |
-| Roujiaosuo `roujiaosuo.com` | `sites/roujiaosuo/` | meat product listings | CNY/ton | ✅ working |
+| Site | Package | Data | Price unit | Status |
+|------|---------|------|------------|--------|
+| Huinong (`cnhnb.com`) | [sites/cnhnb/](internal/crawler/extractor/sites/cnhnb/) | Daily market prices by origin | CNY/jin | Active |
+| Roujiaosuo (`roujiaosuo.com`) | [sites/roujiaosuo/](internal/crawler/extractor/sites/roujiaosuo/) | Meat listings | CNY/ton | Active |
 
-### Site filtering notes
+### Filtering and Mapping Notes
 
-The two sites use incompatible province ID schemes, so each maintains its own "province → ID" mapping (in each site subpackage's `provinces.go`); province input is normalized via `internal/geo` (short or full names both work — "广西" and "广西壮族自治区" both resolve to "广西"):
+Province IDs differ by site. [internal/geo](internal/geo/) normalizes short and official names. For example, 广西 and 广西壮族自治区 both map to 广西.
 
-| Site | Province dimension | Mapping file | Notes |
-|------|-------------------|-------------|-------|
-| Huimin Net | 3rd URL segment "province ID" | `cnhnb/provinces.go` | IDs have gaps (1/2/9/22 missing); municipalities in 45081–45084; Guangxi=20 |
-| Roujiaosuo | `cangku` parameter | `roujiaosuo/provinces.go` | contiguous 0–34 (0=all, Guangxi=21, Tianjin=3) |
+| Site | Province filter | Mapping file | Notes |
+|------|-----------------|--------------|-------|
+| Huinong | Third ID in the `cdlist` route | [cnhnb/provinces.go](internal/crawler/extractor/sites/cnhnb/provinces.go) | Gaps at 1, 2, 9 and 22. Municipalities use 45081–45084. Guangxi = 20. |
+| Roujiaosuo | `cangku` query parameter | [roujiaosuo/provinces.go](internal/crawler/extractor/sites/roujiaosuo/provinces.go) | Contiguous 0–34 (0 = all, Tianjin = 3, Guangxi = 21). |
 
-**Product dimension**: Huimin Net supports Chinese product names (`cnhnb/categories.go`, 63 top-level categories + 29 chili subcategories; nationwide search uses the slug route, province filtering requires cateId, some categories are incomplete); Roujiaosuo supports Chinese category names (`roujiaosuo/categories.go`, 8 meat categories + ~100 subcategories), and any input that misses the category table automatically falls back to a `kw` keyword search — so Roujiaosuo also handles arbitrary words like "猪肉" (pork) or "五花肉" (pork belly).
+- **Huinong** covers 63 top-level categories and 29 chili subcategories. Entries with a `cateId` use `cdlist`. Those without one support only nationwide queries through slug pages. [cnhnb/categories.go](internal/crawler/extractor/sites/cnhnb/categories.go)
+- **Roujiaosuo** covers 8 meat categories and about 100 subcategories. Unmatched terms fall back to `kw` keyword search. You can search for terms such as 猪肉 or 五花肉. [roujiaosuo/categories.go](internal/crawler/extractor/sites/roujiaosuo/categories.go)
 
-## Adding a New Site
+## Adding a Site
 
-1. Create a new site subpackage under `internal/crawler/extractor/sites/` (e.g. `sites/your_site/`)
-2. Implement the `Extractor` interface (`Match` / `FetcherType` / `Extract` / `RateLimit` / `AuthProvider`)
-3. Call `extractor.Register(&YourExtractor{})` in `init()` to self-register
-4. Add a blank import in `cmd/fetcher` to trigger registration
-5. Put real page fixtures under the subpackage's `testdata/` and write tests
-
-See `docs/architecture.md` §7 for details.
-
-## Current Progress
-
-| Stage | Status |
-|-------|--------|
-| Fetcher layer | ✅ done |
-| Extractor layer (Huimin Net + Roujiaosuo) | ✅ done |
-| Orchestrator | ✅ done (with integration tests) |
-| Pipeline layer | ✅ done |
-| Store layer (SQLite) | ✅ done |
-| Nationwide province traversal + Chinese product search | ✅ done |
-| Service layer + HTTP API | ✅ done |
-| BrowserFetcher (SPA pages, Edge/Chrome) | ✅ done |
+Implement and register an `Extractor` in a new site subpackage, then add a blank import in both `cmd/fetcher` and `cmd/fetcherd`. See [Section 8 of the architecture document](docs/architecture.en.md#8-adding-a-site).
 
 ## Compliance
 
-Scraping follows these principles:
-- Respect the target site's `robots.txt` and terms of service
-- Rate-limited crawling (RateLimit + random jitter), no adversarial anti-crawler bypass
-- Collect only public data, never personal information
+- Respect target sites’ `robots.txt` directives and terms of service.
+- Use rate limiting and jitter. Respect anti-bot controls.
+- Collect only public market data and exclude personal information.
 
 ## License
 

@@ -15,7 +15,7 @@ import (
 //
 // 站点遍历通过 extractor.All() + 可选接口完成，新增站点无需改这里：
 //   - 实现了 ProvinceURLBuilder 的站点 → 按省份遍历（默认品种）
-//   - 实现了 CategoryURLBuilder 的站点 → 按中文品种构造（仅惠农网）
+//   - 实现了 CategoryURLBuilder 的站点 → 按中文品种/分类或关键词构造
 func Expand(req model.CrawlRequest) []string {
 	var urls []string
 	for _, ext := range extractor.All() {

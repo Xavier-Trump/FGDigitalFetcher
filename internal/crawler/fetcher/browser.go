@@ -13,11 +13,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/chromedp/chromedp"
 	"github.com/Xavier-Trump/FGDigitalFetcher/internal/model"
+	"github.com/chromedp/chromedp"
 )
 
-// BrowserFetcher 使用 chromedp 驱动 Headless 浏览器抓取需要 JS 渲染的页面（SPA）。
+// BrowserFetcher 使用 chromedp 驱动浏览器抓取需要 JS 渲染的页面（SPA）。
 //
 // 与 HTTPFetcher 实现同一个 Fetcher 接口，Orchestrator 通过 Extractor 声明的
 // FetcherType 选择它，下游 Extractor/Pipeline 无需感知差异。
@@ -27,20 +27,20 @@ import (
 // 导致 "chrome failed to start"。因此这里改为手动启动浏览器 + 轮询 /json/version
 // 拿到 WebSocket 地址，再用 chromedp.NewRemoteAllocator 连接，Edge/Chrome 通用。
 type BrowserFetcher struct {
-	mu            sync.Mutex     // 同一浏览器 context 不能并发 Run，串行化
+	mu            sync.Mutex      // 同一浏览器 context 不能并发 Run，串行化
 	browserCtx    context.Context // 浏览器上下文（附着远端连接）
 	browserCancel context.CancelFunc
 	allocCancel   context.CancelFunc
-	cmd           *exec.Cmd      // 浏览器进程，Close 时杀掉
-	job           *jobObject     // Windows Job Object：整棵进程树随 Close 一起被杀
-	userDataDir   string         // 独立 profile 目录，Close 时清理
-	waitSelector  string         // 渲染完成判定：等待该选择器可见；空则等 body 就绪
-	timeout       time.Duration  // 单次抓取超时
+	cmd           *exec.Cmd     // 浏览器进程，Close 时杀掉
+	job           *jobObject    // Windows Job Object：整棵进程树随 Close 一起被杀
+	userDataDir   string        // 独立 profile 目录，Close 时清理
+	waitSelector  string        // 渲染完成判定：等待该选择器可见；空则等 body 就绪
+	timeout       time.Duration // 单次抓取超时
 }
 
 // BrowserOptions 是 BrowserFetcher 的配置。
 type BrowserOptions struct {
-	Headless     bool          // 无头模式（默认 true）
+	Headless     bool          // 无头模式（config.Default() 默认 true；BrowserOptions 零值为 false）
 	ExecPath     string        // 浏览器可执行文件路径，空则自动探测 Edge/Chrome
 	WaitSelector string        // 渲染完成判定：等待该选择器可见；空则等 body 就绪
 	Timeout      time.Duration // 单次抓取超时，0 用默认 30s

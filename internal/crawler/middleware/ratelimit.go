@@ -41,13 +41,17 @@ func (r *RateLimiter) Wait(ctx context.Context, url string) error {
 	site := r.siteOf(url)
 
 	r.mu.Lock()
-	var wait time.Duration
-	if t, ok := r.nextFetch[site]; ok {
-		wait = time.Until(t)
+	now := time.Now()
+	next, ok := r.nextFetch[site]
+	if !ok || !next.After(now) {
+		r.nextFetch[site] = now.Add(r.interval)
+		r.mu.Unlock()
+		return nil
 	}
-	r.nextFetch[site] = time.Now().Add(wait).Add(r.interval)
+	r.nextFetch[site] = next.Add(r.interval)
 	r.mu.Unlock()
 
+	wait := time.Until(next)
 	if wait <= 0 {
 		return nil
 	}

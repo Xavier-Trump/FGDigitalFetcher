@@ -34,9 +34,9 @@ type Task struct {
 // 它不是单个任务，而是「按站点 / 省份 / 品种」的抓取意图，
 // 由 task.Expand 展开成多个具体 URL 的 Task。
 type CrawlRequest struct {
-	Site     string   `json:"site"`           // 站点标识：cnhnb | roujiaosuo | all（空=all）
-	Province string   `json:"province"`       // 省份短名，空=不限
-	AllProv  bool     `json:"all_provinces"`  // 是否遍历该站点支持的所有省份
-	Category string   `json:"category"`       // 品种中文名（仅惠农网支持）
-	Fields   []string `json:"fields"`         // 语义字段名，空则按站点默认字段
+	Site     string   `json:"site"`          // 站点标识：cnhnb | roujiaosuo | all（空=all）
+	Province string   `json:"province"`      // 省份名，指定品种时可留空查询全国
+	AllProv  bool     `json:"all_provinces"` // 是否遍历该站点支持的所有省份
+	Category string   `json:"category"`      // 品种/分类名或关键词（支持范围由站点决定）
+	Fields   []string `json:"fields"`        // 语义字段名，空则按站点默认字段
 }

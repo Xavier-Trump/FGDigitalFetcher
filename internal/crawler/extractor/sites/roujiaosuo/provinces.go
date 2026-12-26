@@ -49,8 +49,7 @@ func (e *RoujiaosuoMallExtractor) Name() string { return "roujiaosuo" }
 
 // ProvinceURL 返回肉交所商城某仓库（省份）的搜索 URL。
 //
-// 商品分类 catid、产地 chandi 均固定为 0（不限）——肉交所的 catid 是
-// JS 动态加载、离线不可得，故品种维度暂不支持，见 CategoryURLBuilder 的说明。
+// 仅按仓库筛选时 catid 和 chandi 均为 0。按分类或关键词查询时使用 BuildURL。
 func (e *RoujiaosuoMallExtractor) ProvinceURL(province string) (string, bool) {
 	id, ok := roujiaosuoWarehouseID(province)
 	if !ok || id == "0" { // "0" 是「全部」，不是具体省份

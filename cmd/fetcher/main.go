@@ -26,6 +26,7 @@ import (
 
 	"github.com/Xavier-Trump/FGDigitalFetcher/internal/crawler/extractor"
 	"github.com/Xavier-Trump/FGDigitalFetcher/internal/crawler/fetcher"
+	"github.com/Xavier-Trump/FGDigitalFetcher/internal/crawler/middleware"
 	"github.com/Xavier-Trump/FGDigitalFetcher/internal/crawler/orchestrator"
 	"github.com/Xavier-Trump/FGDigitalFetcher/internal/crawler/pipeline"
 	"github.com/Xavier-Trump/FGDigitalFetcher/internal/model"
@@ -42,7 +43,7 @@ func main() {
 		siteFlag     = flag.String("site", "all", "站点筛选：cnhnb | roujiaosuo | all")
 		provinceFlag = flag.String("province", "", "省份（简称或官方全称，如 广西 / 广西壮族自治区）")
 		allProv      = flag.Bool("all-provinces", false, "遍历该站点支持的所有省份")
-		categoryFlag = flag.String("category", "", "品种中文名（仅惠农网，如 辣椒 / 朝天椒）")
+		categoryFlag = flag.String("category", "", "品种或分类名（可用 --search 查询规范名）")
 		searchFlag   = flag.String("search", "", "按中文名模糊搜索品种并列出")
 		saveFlag     = flag.Bool("save", false, "抓取结果写入 SQLite")
 		interactive  = flag.Bool("interactive", false, "进入交互菜单")
@@ -124,10 +125,7 @@ func searchAndPrint(query string) {
 }
 
 // crawl 并发抓取多个 URL，跨站点并行、同站点错峰。
-//
-// 同站点两个请求之间至少间隔 2 秒：用 map 记录每个站点的「最早可发起时间」，
-// 锁内只计算并登记计划时间、锁外 sleep，避免持锁期间阻塞其它站点，
-// 保证「--site all --all-provinces」时不同站点真正并行。
+// 站点限流复用 middleware.RateLimiter，同站点两个请求之间至少间隔 2 秒。
 func crawl(ctx context.Context, urls []string, save bool) {
 	fmt.Printf("═══ 并发抓取 %d 个 URL ═══\n", len(urls))
 
@@ -145,26 +143,16 @@ func crawl(ctx context.Context, urls []string, save bool) {
 
 	var wg sync.WaitGroup
 	results := make(chan string, len(urls))
-
-	var siteMu sync.Mutex
-	nextFetch := map[string]time.Time{}
+	limiter := middleware.NewRateLimiter(2*time.Second, task.SiteKey)
 
 	for i, u := range urls {
 		wg.Add(1)
 		go func(i int, u string) {
 			defer wg.Done()
 
-			// 同站点错峰：锁内只登记「计划发起时间」，锁外 sleep
-			site := task.SiteKey(u)
-			siteMu.Lock()
-			var wait time.Duration
-			if t, ok := nextFetch[site]; ok {
-				wait = time.Until(t)
-			}
-			nextFetch[site] = time.Now().Add(wait).Add(2 * time.Second)
-			siteMu.Unlock()
-			if wait > 0 {
-				time.Sleep(wait)
+			if err := limiter.Wait(ctx, u); err != nil {
+				results <- fmt.Sprintf("[%d] ❌ %s\n    %v", i+1, u, err)
+				return
 			}
 
 			start := time.Now()
@@ -228,6 +216,10 @@ func fetchAndShow(ctx context.Context, targetURL string, save bool) {
 		for _, e := range result.Errors {
 			fmt.Printf("  - [%s] %s\n", e.Code, e.Message)
 		}
+		if save {
+			fmt.Println("⚠️ 提取存在字段错误，结果未保存到 fetcher.db")
+		}
+		return
 	}
 
 	if save {

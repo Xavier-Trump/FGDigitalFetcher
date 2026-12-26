@@ -1,19 +1,18 @@
 # FGDigitalFetcher — Architecture
 
-> This document describes the architecture, directory structure, core interfaces, and data models of the **actual implementation**.
-> Differences from the original design and not-yet-implemented items are collected in the "Planned" section at the end.
+> This document describes the **implemented** architecture, directory layout, contracts, and data models. Design divergences and unimplemented items are listed under Planned at the end.
 
-## 0. Positioning & Design Goals
+## 0. Positioning and Goals
 
-FGDigitalFetcher is a price-scraping service written in Go. It fetches daily market prices from Huimin Net and Roujiaosuo, persists them to SQLite, and exposes an HTTP API and a data dashboard.
+FGDigitalFetcher is a Go scraping service for agricultural market prices (Huinong and Roujiaosuo). It persists results to SQLite and exposes an HTTP API plus a local dashboard.
 
-- **Self-hosted API layer**: no dependency on an external team — the service ships its own HTTP API (submit task / query task / query result / query status), driven by an internal resident Scheduler
-- **Semantic fields**: callers pass only field names (e.g. `price_list`, `avg_price`); CSS selectors live inside each site's Extractor, so a page redesign only touches one file
-- **Modular**: one responsibility per component, decoupled via interfaces; adding a site requires zero changes to core code
-- **Dual-mode scraping**: direct HTTP fetch (server-rendered pages) + headless browser (SPA/JS-rendered pages, chromedp driving Edge/Chrome)
-- **Single-dev / mid-scale**: single-file SQLite, zero ops; global + per-site rate limiting against anti-crawler measures
+- **Self-contained service**: built-in HTTP API and resident `Scheduler` with no external scheduler dependency
+- **Semantic fields**: callers pass field names (`price_list`, `avg_price`); selectors stay inside each site's `Extractor`
+- **Modular extension**: decoupled via interfaces and a registry so new sites avoid core edits
+- **Dual fetch modes**: direct HTTP for server-rendered pages and headless browser (`chromedp` with Edge/Chrome) for JS-rendered pages
+- **Single-node pragmatism**: single-file SQLite, per-site scheduling slots, and per-request pacing
 
-## 1. Overall Architecture
+## 1. Architecture Overview
 
 ```mermaid
 flowchart TB
@@ -25,7 +24,6 @@ flowchart TB
     subgraph Service["Service layer"]
         api["HTTP API<br/>submit / query tasks / query results / query status<br/>+ dashboard (dashboard.html)"]
         sc["Scheduler (resident)<br/>poll tasks table → claim → execute concurrently → write back status"]
-        api --> sc
     end
 
     subgraph Crawler["Crawler layer"]
@@ -44,25 +42,27 @@ flowchart TB
         orch --> Fetch
         orch --> Extract
         orch --> Pipeline
-        orch --> mid
+        mid --> orch
     end
 
     subgraph Store["Store layer"]
         sqlite[("SQLite<br/>scrape_results + tasks")]
     end
 
-    Service --> Crawler
-    Crawler --> Store
-    Service --> Store
+    daemon --> api
+    daemon --> sc
+    api --> sqlite
+    sc --> sqlite
+    cli --> mid
+    cli -->|--save| sqlite
+    sc --> mid
 ```
 
-**Data flow in one sentence:**
+The CLI expands targets and invokes the orchestrator directly (optionally writing to SQLite). `fetcherd` enqueues tasks in SQLite, where the scheduler handles deduplication, result persistence, and status updates.
 
-> HTTP API (or CLI) submits a task → Scheduler polls the `tasks` table and claims pending tasks → Orchestrator validates the URL and routes to the matching Extractor → Fetcher gets the page → Extractor extracts by field name → Pipeline cleans and validates → result is written to `scrape_results` and the task status is written back.
+## 2. Directory Layout
 
-## 2. Directory Structure
-
-```
+```text
 FGDigitalFetcher/                        # project root
 ├── cmd/
 │   ├── fetcher/
@@ -70,41 +70,41 @@ FGDigitalFetcher/                        # project root
 │   └── fetcherd/
 │       └── main.go                      # resident service entry (HTTP API + Scheduler)
 ├── config/
-│   └── config.go                        # Config struct + Default + Load(YAML)
-├── config.yaml                          # sample config file
+│   └── config.go                        # Config struct, defaults, and YAML loader
+├── config.yaml                          # sample configuration
 ├── internal/
-│   ├── service/                         # service layer
-│   │   ├── service.go                   # Service: Start / Stop (wires store+scheduler+orchestrator)
-│   │   ├── scheduler.go                 # resident Scheduler + executor interface
-│   │   ├── httpapi.go                   # HTTP routes + dashboard (embeds dashboard.html)
-│   │   └── dashboard.html               # dashboard page (embedded into the binary)
-│   ├── store/                           # persistence layer
-│   │   ├── interface.go                 # Store interface (results + tasks + dedup)
-│   │   ├── sqlite.go                    # SQLiteStore (results)
-│   │   ├── task_store.go                # SQLiteStore (tasks)
-│   │   └── migration.go                 # schema & indexes
+│   ├── service/
+│   │   ├── service.go                   # Service lifecycle (wires store, scheduler, orchestrator)
+│   │   ├── scheduler.go                 # resident Scheduler and executor interface
+│   │   ├── httpapi.go                   # HTTP routes and embedded dashboard handler
+│   │   └── dashboard.html               # embedded dashboard UI
+│   ├── store/
+│   │   ├── interface.go                 # Store contract (results, tasks, dedup)
+│   │   ├── sqlite.go                    # SQLiteStore result operations
+│   │   ├── task_store.go                # SQLiteStore task operations
+│   │   └── migration.go                 # schema and indexes
 │   ├── crawler/
 │   │   ├── orchestrator/
-│   │   │   ├── orchestrator.go          # orchestrator: validate→route→limit→fetch→extract→pipeline
+│   │   │   ├── orchestrator.go          # single-scrape orchestration
 │   │   │   └── validate.go              # validateURL
 │   │   ├── fetcher/
-│   │   │   ├── interface.go             # Fetcher interface + FetchOptions
+│   │   │   ├── interface.go             # Fetcher interface and FetchOptions
 │   │   │   ├── http.go                  # HTTPFetcher
 │   │   │   ├── browser.go               # BrowserFetcher (chromedp, Edge/Chrome)
-│   │   │   ├── job_windows.go           # Windows Job Object (kill browser process tree)
-│   │   │   └── job_other.go             # no-op on non-Windows
+│   │   │   ├── job_windows.go           # Windows Job Object process-tree cleanup
+│   │   │   └── job_other.go             # non-Windows no-op
 │   │   ├── extractor/
-│   │   │   ├── interface.go             # Extractor + optional interfaces (SiteNamer/ProvinceURLBuilder/CategoryURLBuilder)
-│   │   │   ├── registry.go              # registry: Register / Match / All
+│   │   │   ├── interface.go             # Extractor and optional capability interfaces
+│   │   │   ├── registry.go              # Register / Match / All
 │   │   │   ├── base.go                  # shared helpers
 │   │   │   └── sites/
-│   │   │       ├── cnhnb/               # Huimin Net (CNY/jin)
+│   │   │       ├── cnhnb/               # Huinong (CNY/jin)
 │   │   │       └── roujiaosuo/          # Roujiaosuo (CNY/ton)
-│   │   ├── pipeline/                    # cleaning pipeline: 5 steps
+│   │   ├── pipeline/                    # 5-step cleaning pipeline
 │   │   └── middleware/
-│   │       └── ratelimit.go             # per-site rate limiter (staggered concurrent requests)
+│   │       └── ratelimit.go             # per-site rate limiter
 │   ├── task/
-│   │   └── expand.go                    # semantic request → URL-list expansion (shared by CLI & API)
+│   │   └── expand.go                    # request-to-URL expansion (shared by CLI and API)
 │   ├── geo/
 │   │   └── provinces.go                 # province alias normalization
 │   └── model/
@@ -112,336 +112,95 @@ FGDigitalFetcher/                        # project root
 │       ├── result.go                    # ScrapeResult / FieldResult / FieldError / ResultMeta
 │       └── task.go                      # Task / TaskStatus / CrawlRequest
 ├── docs/
-│   ├── architecture.md                  # this document
-│   └── dev-plan.md                      # development plan
+│   ├── architecture.en.md               # this document
+│   └── dev-plan.en.md                   # development plan
 └── LICENSE
 ```
 
-## 3. Core Interfaces
+## 3. Contracts and Configuration
 
-### 3.1 Extractor (core extension point)
+- [Extractor](../internal/crawler/extractor/interface.go) handles URL matching, fetcher selection, base pacing, optional authentication, and field extraction. `SiteNamer`, `ProvinceURLBuilder`, and `CategoryURLBuilder` are optional capability interfaces.
+- [HTTPFetcher](../internal/crawler/fetcher/http.go) supports headers, cookies, and per-request timeouts. It defaults to a 30-second timeout and a 10 MiB body limit.
+- [BrowserFetcher](../internal/crawler/fetcher/browser.go) launches Edge or Chrome, resolves the DevTools WebSocket URL from `/json/version`, and cleans up process trees on Windows via a Job Object. A mutex serializes browser operations. The fetcher waits for a visible selector or, when unset, a ready `body`. Only the timeout option applies per request.
+- The [default pipeline](../internal/crawler/pipeline/pipeline.go) runs cleaning, content validation, field validation, type conversion, and normalization. Content validation flags non-empty HTML under 100 bytes. Keyword filtering requires explicit patterns.
+- [Store](../internal/store/interface.go) provides a common interface for result and task persistence. The [scheduler](../internal/service/scheduler.go) invokes the orchestrator through a single-method executor interface.
+- [Configuration](../config/config.go) layers built-in defaults, [YAML settings](../config.yaml), and explicit [fetcherd](../cmd/fetcherd/main.go) flags, in that order. Browser keys are `headless`, `exec_path`, `wait_selector`, and `timeout`.
 
-```go
-// internal/crawler/extractor/interface.go
+## 4. Data Model
 
-type Extractor interface {
-    Match(rawURL string) bool                                          // does this extractor own the URL
-    FetcherType() FetcherType                                          // recommended fetch method
-    Extract(page *model.Page, fields []string) (map[string]any, error) // extract by field name
-    RateLimit() time.Duration                                          // per-site request interval
-    AuthProvider() AuthProvider                                        // login auth, nil if not needed
-}
+[CrawlRequest](../internal/model/task.go) expands into one task per URL. Both sites accept `category`, and Roujiaosuo falls back to keyword search. Nationwide category queries can omit `province`. Default-product runs require a province or `all_provinces: true`. Empty expansions return HTTP 400.
 
-type FetcherType int
-const (
-    FetcherHTTP    FetcherType = iota // net/http direct fetch
-    FetcherBrowser                    // headless browser
-)
+[ScrapeResult](../internal/model/result.go) stores extracted fields, metadata, and field errors. Each URL maps to one current record referenced by `tasks.result_id` and updated on subsequent scrapes.
 
-type AuthProvider interface {
-    GetCookies(ctx context.Context) ([]*http.Cookie, error)
-    Invalidate()
-}
-```
+## 5. Execution Flows
 
-**Optional capability interfaces** (detected by the driver layer via type assertion; implement as needed):
+### 5.1 Orchestrator.Execute
 
-```go
-// Site identity (for --site filtering, logging, dashboard grouping)
-type SiteNamer interface { Name() string }
-
-// Build crawl URLs by province
-type ProvinceURLBuilder interface {
-    ProvinceURL(province string) (url string, ok bool)
-    Provinces() []string
-}
-
-// Build crawl URLs by Chinese product name
-type CategoryURLBuilder interface {
-    BuildURL(category, province string) (url string, err error)
-    SearchCategories(query string) []string   // substring fuzzy search (empty query returns empty)
-    AllCategories() []string                  // all products (for the dashboard picker)
-}
-```
-
-### 3.2 Fetcher
-
-```go
-// internal/crawler/fetcher/interface.go
-
-type Fetcher interface {
-    Fetch(ctx context.Context, url string, opts FetchOptions) (*model.Page, error)
-    Name() string
-}
-
-type FetchOptions struct {
-    Timeout time.Duration
-    Headers http.Header
-    Cookies []*http.Cookie
-}
-```
-
-Two implementations:
-- **HTTPFetcher**: `net/http` direct fetch, 10MB response cap, 30s default timeout
-- **BrowserFetcher**: chromedp driving a headless browser. Note: chromedp's built-in ExecAllocator relies on the browser printing its DevTools address to stdout, but Edge on Windows does not — so it instead **launches the browser manually + polls `/json/version` for the WebSocket URL + connects via `chromedp.NewRemoteAllocator`**; process cleanup uses a **Windows Job Object (KILL_ON_JOB_CLOSE)** so only this browser's process tree is killed, never the user's other browser windows.
-
-### 3.3 Store
-
-```go
-// internal/store/interface.go
-
-type Store interface {
-    // --- results ---
-    SaveResult(ctx context.Context, r *model.ScrapeResult) error
-    GetResult(ctx context.Context, id int64) (*model.ScrapeResult, error)
-    GetResultByURL(ctx context.Context, url string) (*model.ScrapeResult, error)
-    ListResults(ctx context.Context, offset, limit int) ([]*model.ScrapeResult, error)
-    DeleteResult(ctx context.Context, id int64) error
-
-    // --- tasks ---
-    EnqueueTask(ctx context.Context, t *model.Task) (int64, error)
-    ListTasks(ctx context.Context, status model.TaskStatus, limit int) ([]*model.Task, error)
-    GetTask(ctx context.Context, id int64) (*model.Task, error)
-    UpdateTaskStatus(ctx context.Context, id int64, status model.TaskStatus, resultID int64, errMsg string) error
-    GetResultIDByURL(ctx context.Context, url string) (int64, error)
-
-    // --- dedup ---
-    IsDuplicate(ctx context.Context, url string, ttl time.Duration) (bool, error)
-}
-```
-
-### 3.4 executor (minimal execution interface the Scheduler depends on)
-
-```go
-// internal/service/scheduler.go
-
-// The Scheduler depends on this minimal interface rather than the concrete Orchestrator,
-// decoupling "scheduling" from "scraping execution" and allowing tests to inject a fake.
-type executor interface {
-    Execute(ctx context.Context, url string, fields []string) (*model.ScrapeResult, error)
-}
-```
-
-### 3.5 Config
-
-```go
-// config/config.go
-
-type Config struct {
-    Server    ServerConfig    `yaml:"server"`
-    Scheduler SchedulerConfig `yaml:"scheduler"`
-    Store     StoreConfig     `yaml:"store"`
-    Browser   BrowserConfig   `yaml:"browser"`
-}
-
-type ServerConfig struct { Port int }
-type SchedulerConfig struct {
-    PollInterval   time.Duration // interval between polls for pending tasks
-    MaxConcurrency int           // max concurrent executions
-    ResultTTL      time.Duration // URL dedup TTL
-    SiteInterval   time.Duration // min interval between two requests to the same site
-}
-type StoreConfig struct { Path string }
-type BrowserConfig struct {
-    Headless     bool          // headless mode
-    ExecPath     string        // browser path; empty = auto-detect Edge/Chrome
-    WaitSelector string        // render-completion condition: wait for this selector
-    Timeout      time.Duration // per-fetch timeout
-}
-```
-
-`Default()` provides sensible defaults; `Load(path)` loads YAML (starting from defaults, overridden by the file — supports duration strings like `5s`/`24h`); command-line flags override after loading (see `applyFlagOverrides` in `cmd/fetcherd`).
-
-## 4. Data Models
-
-```go
-// internal/model/task.go
-
-type TaskStatus string
-const (
-    TaskPending   TaskStatus = "pending"
-    TaskRunning   TaskStatus = "running"
-    TaskDone      TaskStatus = "done"
-    TaskFailed    TaskStatus = "failed"
-    TaskCancelled TaskStatus = "cancelled"
-)
-
-type Task struct {
-    ID        int64
-    URL       string
-    Fields    []string
-    Status    TaskStatus
-    Priority  int
-    ResultID  int64      // links to scrape_results.id on success
-    ErrorMsg  string
-    CreatedAt time.Time
-    UpdatedAt time.Time
-}
-
-// CrawlRequest is the semantic scrape request submitted via the HTTP API; it expands into multiple Tasks
-type CrawlRequest struct {
-    Site     string   `json:"site"`
-    Province string   `json:"province"`
-    AllProv  bool     `json:"all_provinces"`
-    Category string   `json:"category"`
-    Fields   []string `json:"fields"`
-}
-```
-
-```go
-// internal/model/result.go
-
-type ScrapeResult struct {
-    URL       string
-    Fields    map[string]FieldResult
-    Metadata  ResultMeta
-    Errors    []FieldError
-    Timestamp time.Time
-}
-
-type FieldResult struct { Name string; Value any; Type string; Raw string }
-type FieldError  struct { Field string; Code string; Message string }
-type ResultMeta   struct {
-    FetcherType     string        // "http" | "browser"
-    FetchDuration   time.Duration
-    ExtractDuration time.Duration
-    RetryCount      int
-    Cached          bool
-}
-```
-
-```go
-// internal/model/page.go
-
-type Page struct {
-    URL         string
-    StatusCode  int
-    RawHTML     string        // raw HTML from HTTP fetch, or rendered HTML from the browser
-    Headers     http.Header
-    Cookies     []*http.Cookie
-    ContentType string
-}
-```
-
-## 5. Key Flows
-
-### 5.1 Orchestrator.Execute (single scrape)
-
-```
+```text
 validateURL → Match Extractor → per-site rate limit (jitter) → auth (if needed)
 → select Fetcher → fetch → Extract → Pipeline cleaning → assemble ScrapeResult
 ```
 
-Key points:
-- `Execute` always returns a non-nil `ScrapeResult`; even a total failure carries `Errors`, so callers handle uniformly
-- `ErrNoExtractor` sentinel error, detectable via `errors.Is`
-- Rate-limit jitter `[-21%, +100%)` produces human-like timing
-- `selectFetcher` routes by `FetcherType`; `FetcherBrowser` with a nil `browserFetcher` returns an explicit error
+Callers should inspect both the returned error and `result.Errors`. Validation, routing, rate-limit waits, authentication, and fetch failures return an error. Extraction and pipeline issues are recorded on the result.
 
-### 5.2 Scheduler.Run (resident scheduling)
+### 5.2 Scheduler.Run
 
-```
-recoverStaleRunning (reset leftover running → pending)
-  → poll once immediately, then every PollInterval
-  → poll: list pending tasks → claim a concurrency slot first → mark running → goroutine executes
-  → execute: IsDuplicate dedup → limiter.Wait per-site stagger → executor.Execute
-            → SaveResult + GetResultIDByURL → UpdateTaskStatus(done/failed)
-```
-
-Key points:
-- The `tasks` table is the single source of truth; pending tasks survive restarts
-- worker pool + semaphore; claim the slot before marking running, avoiding "marked running but not running"
-- Extraction failures (`result.Errors` non-empty) are not stored and the task is marked `failed`; a single task failure does not stop the scheduler
+1. Reset interrupted `running` tasks to `pending` on startup, then poll immediately and at the configured interval in priority order.
+2. Reserve a concurrency slot and the URL before marking a task `running`. Competing tasks for the same URL remain pending for later polls within that scheduler.
+3. Reuse a non-expired, visible, successful result only when it covers all requested fields. Otherwise, acquire a per-site slot before execution. CLI batch jobs use a fixed two-second interval. The service uses `scheduler.site_interval`. The orchestrator adds a separate randomized delay.
+4. Validate and persist new results. Both reuse and fresh writes require a real `result_id` to mark a task `done`. Execution, validation, persistence, or lookup errors mark the task `failed`.
 
 ### 5.3 HTTP API
 
 | Method | Path | Description |
 |--------|------|-------------|
-| POST | `/api/crawl` | semantic scrape request, expands into N tasks |
-| POST | `/api/tasks` | submit a single URL task |
-| GET  | `/api/tasks` | list tasks (`?status=&limit=`, default pending) |
-| GET  | `/api/tasks/{id}` | query a single task's status |
-| GET  | `/api/results` | query results (`?url=` single / paginated) |
-| GET  | `/api/sites` | sites + all products + provinces (for the dashboard pickers) |
-| GET  | `/api/status` | service status (active tasks, last poll) |
-| GET  | `/` | data dashboard page (embedded dashboard.html) |
+| POST | `/api/crawl` | Expand a semantic request and enqueue tasks |
+| POST | `/api/tasks` | Enqueue a single URL task |
+| GET | `/api/tasks` | List tasks (`?status=&limit=`, default status `pending`) |
+| GET | `/api/tasks/{id}` | Fetch a single task |
+| GET | `/api/results` | Query results by `?url=` or paginate with `offset` and `limit` (defaults 0 and 20) |
+| GET | `/api/sites` | Return sites, categories, and provinces |
+| GET | `/api/status` | Return active task count, last poll time, and error |
+| GET | `/` | Serve the embedded dashboard |
 
-## 6. Persistence (SQLite)
+## 6. SQLite Persistence
 
-### 6.1 Schema
-
-```sql
-CREATE TABLE IF NOT EXISTS scrape_results (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    url         TEXT NOT NULL UNIQUE,
-    domain      TEXT NOT NULL,
-    fields_json TEXT NOT NULL,
-    meta_json   TEXT,
-    errors_json TEXT,
-    is_deleted  INTEGER NOT NULL DEFAULT 0,
-    created_at  DATETIME NOT NULL,
-    updated_at  DATETIME NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS tasks (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    url         TEXT NOT NULL,
-    fields_json TEXT NOT NULL,
-    status      TEXT NOT NULL DEFAULT 'pending',
-    priority    INTEGER NOT NULL DEFAULT 0,
-    result_id   INTEGER,
-    error_msg   TEXT,
-    created_at  DATETIME NOT NULL,
-    updated_at  DATETIME NOT NULL
-);
-```
-
-Key points:
-- Fields stored as JSON columns (field names differ per site); the redundant `domain` column enables per-site queries
-- Soft delete via `is_deleted` instead of real deletion
-- Connection params `_journal_mode=WAL` (reads don't block writes) + `_busy_timeout=5000` (wait on write lock)
-- Driver: `modernc.org/sqlite` (pure Go, no CGO)
-
-### 6.2 Why SQLite
-
-Single developer, no DBA, tens of thousands of rows per day — SQLite is zero-ops (one `.db` file), and the `database/sql` standard interface makes switching trivial.
+The [schema and indexes](../internal/store/migration.go) define `tasks` and `scrape_results`. [SQLiteStore](../internal/store/sqlite.go) uses WAL mode with a five-second busy timeout and JSON-encoded fields, metadata, and errors. Re-saving a URL preserves its ID and creation time, clears the soft-delete flag, and updates `updated_at`, which determines the TTL. Listings sort by `updated_at DESC, id DESC`.
 
 ## 7. Key Design Decisions
 
-| Decision | Why |
-|----------|-----|
-| **API passes field names only, not selectors** | a page redesign only touches the Extractor |
-| **Extractor interface + registry** | adding a site is zero-intrusion into core code; init() self-registers |
-| **Optional interfaces (SiteNamer/ProvinceURLBuilder/CategoryURLBuilder)** | capabilities declared on demand; driver layer detects via type assertion; core interface stays lean |
-| **Scheduler depends on the executor interface, not the concrete Orchestrator** | decouples scheduling from execution; tests inject a fake to bypass real rate limiting |
-| **BrowserFetcher manual launch + Job Object** | works around Edge-on-Windows chromedp issues and kills the process tree precisely without touching the user's browser |
-| **tasks table is the single source of truth** | pending tasks survive restarts; the state machine is replayable |
-| **Content validation in the Pipeline, not upfront** | upfront checks URL format; the pipeline checks content quality — catches "request succeeded but content is junk" |
+| Decision | Rationale |
+|----------|-----------|
+| Field names only in requests | Page changes stay isolated inside extractors |
+| Registry and `init()` self-registration | New sites can reuse the core orchestration logic |
+| Optional capability interfaces | Type assertions keep the core contract small |
+| Executor interface in Scheduler | Decouples scheduling from execution for testability |
+| Manual browser launch and Job Object | Addresses Edge and chromedp compatibility on Windows and enables process-tree cleanup |
+| `tasks` table as source of truth | Pending work survives restarts and interrupted tasks can run again |
+| Pipeline content checks | Separates URL format checks from response-body quality checks |
 
-## 8. Adding a New Site
+## 8. Adding a Site
 
-1. Create a new site subpackage under `internal/crawler/extractor/sites/` (e.g. `sites/your_site/`)
-2. Implement the `Extractor` interface; implement `ProvinceURLBuilder` / `CategoryURLBuilder` if province/product traversal is needed
-3. Call `extractor.Register(&YourExtractor{})` in `init()` to self-register
-4. Add a blank import in both `cmd/fetcher` and `cmd/fetcherd` to trigger registration
-5. Put real page fixtures under the subpackage's `testdata/` and write tests
+1. Create a subpackage under `internal/crawler/extractor/sites/` (for example, `sites/your_site/`).
+2. Implement `Extractor`, plus `ProvinceURLBuilder` or `CategoryURLBuilder` if province or category expansion is needed.
+3. Call `extractor.Register(&YourExtractor{})` in `init()`.
+4. Add blank imports in both `cmd/fetcher` and `cmd/fetcherd`.
+5. Add real page fixtures under `testdata/` and cover parsing with tests.
 
 ## 9. Dependencies
 
+```text
+github.com/PuerkitoBio/goquery   # HTML selector parsing
+github.com/chromedp/chromedp     # Headless browser driver
+golang.org/x/sys                 # Windows Job Object process-tree cleanup
+gopkg.in/yaml.v3                 # YAML config parsing
+modernc.org/sqlite               # Pure-Go SQLite driver
 ```
-github.com/PuerkitoBio/goquery   # HTML parsing (Roujiaosuo and other HTML sites)
-github.com/chromedp/chromedp     # headless browser (SPA sites)
-golang.org/x/sys                 # Windows Job Object (browser process-tree cleanup)
-gopkg.in/yaml.v3                 # config file parsing
-modernc.org/sqlite               # pure-Go SQLite driver
-```
 
-## 10. Planned (not yet implemented)
+## 10. Planned
 
-Reserved in the original design, not yet implemented; to be added when the corresponding scenario arises:
-
-- **Two-level scraping (list page → detail page)**: designed to be handled by Orchestrator + ListExtractor; the current two sites emit data directly from list pages, so it is not yet implemented
-- **CachedFetcher / proxy pool / retry policy / structured logging**: cross-cutting middleware reserved but not landed; only the per-site RateLimiter is implemented today
-- **BrowserFetcher concurrency (tab pool)**: currently a single browser context + mutex (serialized); upgrade when scraping multiple SPA sites concurrently
-- **Result Timestamp persistence**: `ScrapeResult.Timestamp` is not persisted yet and reads back as the zero value
-- **A real SPA site**: the BrowserFetcher framework and Edge driver are ready, but a real SPA site end-to-end loop is still missing
+- **Two-level scraping (list → detail)** would use a `ListExtractor`. Both current sites extract directly from listing pages.
+- **Additional middleware** includes caching, proxy rotation, retry policies, and structured logging. Only the per-site `RateLimiter` is active today.
+- **BrowserFetcher tab/session pool** would allow concurrent work. The current implementation serializes operations on a single browser context.
+- **Timestamp persistence** would save and restore `ScrapeResult.Timestamp`. It currently reads back as the zero value.
+- **Live SPA integration and acceptance** is pending. The BrowserFetcher framework and driver tests are in place, and end-to-end verification requires a live SPA site.

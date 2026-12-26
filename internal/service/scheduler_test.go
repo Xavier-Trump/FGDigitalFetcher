@@ -114,11 +114,12 @@ func (e *fakeExecutor) peakConcurrency() int {
 	return e.peak
 }
 
-// cleanResult 构造一个干净的成功结果（带两个已提取字段）。
+// cleanResult 构造一个覆盖测试任务所需字段的成功结果。
 func cleanResult(url string) *model.ScrapeResult {
 	return &model.ScrapeResult{
 		URL: url,
 		Fields: map[string]model.FieldResult{
+			"title":     {Name: "title", Value: "行情", Type: "string"},
 			"category":  {Name: "category", Value: "辣椒", Type: "string"},
 			"avg_price": {Name: "avg_price", Value: 3.5, Type: "number"},
 		},
@@ -288,6 +289,78 @@ func TestSchedulerResultErrors(t *testing.T) {
 	}
 }
 
+func TestSchedulerExecutionFailuresDoNotPersist(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		result  func(string) *model.ScrapeResult
+		wantErr string
+	}{
+		{
+			name:    "nil result",
+			result:  func(string) *model.ScrapeResult { return nil },
+			wantErr: "missing scrape result",
+		},
+		{
+			name: "empty fields",
+			result: func(url string) *model.ScrapeResult {
+				return &model.ScrapeResult{URL: url, Fields: map[string]model.FieldResult{}}
+			},
+			wantErr: "empty scrape result",
+		},
+		{
+			name: "save result failure",
+			result: func(url string) *model.ScrapeResult {
+				result := cleanResult(url)
+				category := result.Fields["category"]
+				category.Value = make(chan struct{})
+				result.Fields["category"] = category
+				return result
+			},
+			wantErr: "marshal fields",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			st := newTestStore(t)
+			exec := newFakeExecutor()
+			exec.fn = func(_ context.Context, url string, _ []string) (*model.ScrapeResult, error) {
+				return tc.result(url), nil
+			}
+			sched := newTestScheduler(t, st, exec, 1)
+			id, err := st.EnqueueTask(ctx, &model.Task{
+				URL:    schedTestURL,
+				Fields: []string{"category"},
+			})
+			if err != nil {
+				t.Fatalf("EnqueueTask: %v", err)
+			}
+
+			sched.execute(ctx, &model.Task{ID: id, URL: schedTestURL, Fields: []string{"category"}})
+
+			got, err := st.GetTask(ctx, id)
+			if err != nil {
+				t.Fatalf("GetTask: %v", err)
+			}
+			if got.Status != model.TaskFailed {
+				t.Errorf("status = %q, want failed", got.Status)
+			}
+			if !strings.Contains(got.ErrorMsg, tc.wantErr) {
+				t.Errorf("error_msg = %q, want to contain %q", got.ErrorMsg, tc.wantErr)
+			}
+			if got.ResultID != 0 {
+				t.Errorf("result ID = %d, want 0", got.ResultID)
+			}
+			saved, err := st.GetResultByURL(ctx, schedTestURL)
+			if err != nil {
+				t.Fatalf("GetResultByURL: %v", err)
+			}
+			if saved != nil {
+				t.Errorf("persisted result = %+v, want none", saved)
+			}
+		})
+	}
+}
+
 // TestSchedulerDedup 验证 TTL 内已抓取过的 URL 直接 done 且不调用 executor。
 func TestSchedulerDedup(t *testing.T) {
 	st := newTestStore(t)
@@ -321,6 +394,102 @@ func TestSchedulerDedup(t *testing.T) {
 	}
 	if n := exec.callCount(schedTestURL); n != 0 {
 		t.Errorf("executor called %d times for %q, want 0 (去重应跳过执行)", n, schedTestURL)
+	}
+	wantID, err := st.GetResultIDByURL(ctx, schedTestURL)
+	if err != nil || wantID == 0 || tk.ResultID != wantID {
+		t.Fatalf("cached result ID = %d, want %d (err=%v)", tk.ResultID, wantID, err)
+	}
+}
+
+func TestSchedulerResultCoverage(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		field       string
+		cachedError bool
+		want        model.TaskStatus
+	}{
+		{"missing cached field", "avg_price", false, model.TaskDone},
+		{"previous extraction failed", "category", true, model.TaskDone},
+		{"missing after fetch", "unsupported", false, model.TaskFailed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			st := newTestStore(t)
+			cached := cleanResult(schedTestURL)
+			delete(cached.Fields, "avg_price")
+			if tc.cachedError {
+				cached.Errors = []model.FieldError{{Message: "previous error"}}
+			}
+			if err := st.SaveResult(ctx, cached); err != nil {
+				t.Fatal(err)
+			}
+			exec := newFakeExecutor()
+			exec.fn = func(_ context.Context, url string, _ []string) (*model.ScrapeResult, error) {
+				return cleanResult(url), nil
+			}
+			sched := newTestScheduler(t, st, exec, 1)
+			task := &model.Task{URL: schedTestURL, Fields: []string{"category", tc.field}}
+			id, err := st.EnqueueTask(ctx, task)
+			if err != nil {
+				t.Fatal(err)
+			}
+			task.ID = id
+			sched.execute(ctx, task)
+			got, err := st.GetTask(ctx, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if exec.callCount(task.URL) != 1 || got.Status != tc.want {
+				t.Fatalf("calls = %d, status = %s, want 1 and %s", exec.callCount(task.URL), got.Status, tc.want)
+			}
+			if tc.want == model.TaskFailed {
+				if got.ResultID != 0 || !strings.Contains(got.ErrorMsg, tc.field) {
+					t.Errorf("unexpected failed task: %+v", got)
+				}
+				return
+			}
+			saved, err := st.GetResult(ctx, got.ResultID)
+			if err != nil || saved == nil || saved.Fields[tc.field].Value == nil || len(saved.Errors) > 0 {
+				t.Fatalf("missing refreshed result: %+v, err=%v", saved, err)
+			}
+		})
+	}
+}
+
+func TestSchedulerConcurrentSameURL(t *testing.T) {
+	ctx := t.Context()
+	st := newTestStore(t)
+	exec := newFakeExecutor()
+	exec.gate = make(chan struct{})
+	exec.fn = func(_ context.Context, url string, _ []string) (*model.ScrapeResult, error) {
+		return cleanResult(url), nil
+	}
+	sched := newTestScheduler(t, st, exec, 2)
+	var ids []int64
+	for range 2 {
+		id, err := st.EnqueueTask(ctx, &model.Task{URL: schedTestURL, Fields: []string{"category"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, id)
+	}
+	// 阻塞第一个任务，确保同轮取出的第二个任务不能提前判定为缓存未命中。
+	sem := make(chan struct{}, 2)
+	sched.poll(ctx, sem)
+	waitTaskStatus(t, st, ids[1], model.TaskPending, time.Second)
+	close(exec.gate)
+	first := waitTaskStatus(t, st, ids[0], model.TaskDone, time.Second)
+	deadline := time.Now().Add(time.Second)
+	for sched.ActiveCount() != 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("completed task did not release URL")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	sched.poll(ctx, sem)
+	second := waitTaskStatus(t, st, ids[1], model.TaskDone, time.Second)
+	if first.ResultID == 0 || second.ResultID != first.ResultID || exec.callCount(schedTestURL) != 1 {
+		t.Fatalf("IDs %d/%d, executions %d", first.ResultID, second.ResultID, exec.callCount(schedTestURL))
 	}
 }
 
